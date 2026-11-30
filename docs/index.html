@@ -156,7 +156,8 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
   <div class="head"><strong>Ses ayarları</strong><button class="ib" data-close aria-label="Kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="field"><label for="engine">Okuyan</label>
     <select id="engine">
-      <option value="edgeread" id="edgeOpt">Microsoft Edge "Sesli oku" (en doğal, ücretsiz, sınırsız)</option>
+      <option value="gemini" id="gemOpt">Gemini sesi (çok doğal, ücretsiz anahtarla)</option>
+      <option value="edgeread" id="edgeOpt">Microsoft Edge "Sesli oku"</option>
       <option value="eleven" id="elevenOpt">ElevenLabs (çok doğal, kendi anahtarınla)</option>
       <option value="google" id="googleOpt">Google sesi (doğal, kendi anahtarınla)</option>
       <option value="claude" id="claudeOpt">Claude sesi (doğal, insan gibi)</option>
@@ -182,6 +183,13 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
     <div class="field"><label for="gLimit">Aylık güvenli sınır (karakter)</label>
       <input type="number" id="gLimit" min="0" step="10000" inputmode="numeric">
       <p class="hint" id="gUsage"></p></div>
+  </div>
+  <div class="gbox" id="gemFields" hidden>
+    <div class="field"><label for="gmKey">Gemini API anahtarı</label>
+      <input type="password" id="gmKey" autocomplete="off" spellcheck="false" placeholder="AIza…">
+      <p class="hint" id="gmKeyHint">Kartsız, ücretsiz anahtar: aistudio.google.com/apikey. Anahtar sadece bu telefonda saklanır ve yalnızca Google'a gönderilir.</p></div>
+    <div class="field"><label for="gmVoice">Ses</label><select id="gmVoice"></select></div>
+    <p class="hint" id="gmUsage"></p>
   </div>
   <div class="gbox" id="elFields" hidden>
     <div class="field"><label for="elKey">ElevenLabs API anahtarı</label>
@@ -222,6 +230,7 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js"></script>
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
@@ -451,7 +460,7 @@ function sampleBook() {
 /* ------------------------------------------------------------ durum */
 const IS_ARTIFACT = !/(^|\.)github\.io$|^localhost$|^127\.|^$/.test(location.hostname);
 const PAGES_URL = "https://owalkerr.github.io/sesli-okuma/";
-const S = Object.assign({ engine: IS_ARTIFACT ? "claude" : "edgeread", elVoice: "", elModel: "eleven_flash_v2_5", gVoiceTr: "", gVoiceEn: "", gLimitP: 900000, gLimitB: 3800000, claudeVoice: "buttery", voiceTr: "", voiceEn: "", mode: "auto", rate: 1, pitch: 1, font: 19, wake: true }, ls.get("settings", {}));
+const S = Object.assign({ engine: IS_ARTIFACT ? "claude" : "gemini", gemVoice: "Kore", elVoice: "", elModel: "eleven_flash_v2_5", gVoiceTr: "", gVoiceEn: "", gLimitP: 900000, gLimitB: 3800000, claudeVoice: "buttery", voiceTr: "", voiceEn: "", mode: "auto", rate: 1, pitch: 1, font: 19, wake: true }, ls.get("settings", {}));
 let books = [], book = null, pos = { c: 0, k: 0 }, playing = false, token = 0, wakeLock = null, voices = [];
 
 function setStatus(msg, err) { const el = $("#status"); el.textContent = msg || ""; el.classList.toggle("err", !!err); }
@@ -493,7 +502,7 @@ function nextPos(p) {
 }
 /* ---- Claude sesi (platformun doğal sesi) ---- */
 let tts = null, ttsChecked = false, ttsQueuedTo = null, ttsRun = 0, ttsLangs = null;
-const engineNow = () => (S.engine === "eleven" && !IS_ARTIFACT && E.key ? "eleven" : S.engine === "google" && !IS_ARTIFACT && G.key ? "google" : S.engine === "claude" && tts ? "claude" : "device");
+const engineNow = () => (S.engine === "gemini" && !IS_ARTIFACT && GM.key ? "gemini" : S.engine === "eleven" && !IS_ARTIFACT && E.key ? "eleven" : S.engine === "google" && !IS_ARTIFACT && G.key ? "google" : S.engine === "claude" && tts ? "claude" : "device");
 
 /* ---- Google Cloud sesleri (kullanıcının kendi anahtarı; aylık ücretsiz kota) ---- */
 const G = { key: ls.get("gkey", ""), voices: [] };
@@ -578,7 +587,8 @@ function gNext() {
   if (!n) { stopPlaying(); setStatus("Kitap bitti."); return; }
   const chg = n.c !== pos.c; pos = n; if (chg) renderChapter(); gStart();
 }
-audio.addEventListener("ended", () => { if (playing && isCloud()) gNext(); });
+audio.addEventListener("ended", () => { if (playing && isCloud()) gNext(); else if (playing && engineNow() === "gemini") gemNext(); });
+audio.addEventListener("timeupdate", () => { if (playing && engineNow() === "gemini") gemTrack(); });
 function gError(e) {
   playing = false; updatePlay(); keepAwake(false);
   const m = e.message;
@@ -621,6 +631,146 @@ function elCredits() {
     } catch (e) { $("#elCredits").textContent = "Dinlenen yerler telefonda saklanır, tekrar dinlemek kredi harcamaz."; }
   }, 400);
 }
+/* ---- Gemini sesi (Google AI Studio anahtarı, kartsız; günlük ücretsiz istek hakkı) ---- */
+const GM = { key: ls.get("gmkey", ""), models: [], seg: null, next: null, run: 0, making: new Map() };
+const GEM_VOICES = [["Kore", "kadın, net"], ["Aoede", "kadın, akıcı"], ["Sulafat", "kadın, sıcak"], ["Leda", "kadın, genç"], ["Despina", "kadın, yumuşak"],
+  ["Charon", "erkek, anlatıcı"], ["Iapetus", "erkek, berrak"], ["Algieba", "erkek, yumuşak"], ["Orus", "erkek, kararlı"], ["Schedar", "erkek, dengeli"], ["Puck", "erkek, canlı"]];
+const GEM_STYLE = "Read the following text aloud like a calm, warm, clear audiobook narrator. Read Turkish passages with natural Turkish pronunciation and English passages in English. Do not read this instruction.\n\n";
+const gemDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+const gemUsed = () => ls.get("gmn." + gemDay(), 0);
+function renderGemUsage() {
+  const ex = ls.get("gmx." + gemDay(), {}); const left = GM.models.filter((m) => !ex[m]).length;
+  $("#gmUsage").textContent = !GM.key ? "" : `Bugün üretilen ses parçası: ${gemUsed()}. Kullanılabilir ses modeli: ${left}/${GM.models.length}. Her parça birkaç dakikalık ses; ücretsiz hak her gün yenilenir. Dinlenen yerler telefonda saklanır, tekrar dinlemek hak harcamaz.`;
+}
+async function gemLoadModels() {
+  if (IS_ARTIFACT || !GM.key) { renderGemUsage(); return; }
+  $("#gmKeyHint").textContent = "Anahtar kontrol ediliyor…";
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { headers: { "x-goog-api-key": GM.key } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && j.error.message) || "HTTP " + r.status);
+    const ver = (n) => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+    GM.models = (j.models || []).filter((m) => /tts/i.test(m.name) && (m.supportedGenerationMethods || []).includes("generateContent")).map((m) => m.name)
+      .sort((a, b) => (/pro/.test(a) - /pro/.test(b)) || (/lite/.test(a) - /lite/.test(b)) || ver(b) - ver(a));
+    $("#gmKeyHint").textContent = GM.models.length ? "Anahtar çalışıyor. Sadece bu telefonda saklanır." : "Anahtar çalışıyor ama ses modeli bulunamadı.";
+  } catch (e) { GM.models = []; $("#gmKeyHint").textContent = "Anahtar çalışmadı: " + e.message; }
+  renderGemUsage(); refreshEngineUI();
+}
+const yieldUI = () => new Promise((r) => setTimeout(r, 0));
+async function pcmToBlob(b64, rate) {
+  const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+  if (window.lamejs) {
+    const enc = new lamejs.Mp3Encoder(1, rate, 64); const out = [];
+    for (let i = 0, n = 0; i < pcm.length; i += 1152, n++) {
+      const b = enc.encodeBuffer(pcm.subarray(i, i + 1152)); if (b.length) out.push(new Uint8Array(b));
+      if (n % 300 === 299) await yieldUI();
+    }
+    const e = enc.flush(); if (e.length) out.push(new Uint8Array(e));
+    return new Blob(out, { type: "audio/mpeg" });
+  }
+  const h = new DataView(new ArrayBuffer(44)); const w = (o, s) => [...s].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); h.setUint32(4, 36 + pcm.byteLength, true); w(8, "WAVEfmt "); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, "data"); h.setUint32(40, pcm.byteLength, true);
+  return new Blob([h.buffer, bytes.buffer.slice(0, pcm.byteLength)], { type: "audio/wav" });
+}
+async function gemSynth(text) {
+  const ex = ls.get("gmx." + gemDay(), {}); let lastErr = null;
+  for (const m of GM.models.filter((x) => !ex[x])) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/${m}:generateContent`, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": GM.key },
+      body: JSON.stringify({ contents: [{ parts: [{ text: GEM_STYLE + text }] }],
+        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.gemVoice } } } } }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 429 || r.status === 404) { ex[m] = true; ls.set("gmx." + gemDay(), ex); renderGemUsage(); continue; }
+    if (!r.ok) throw new Error((j.error && j.error.message) || "HTTP " + r.status);
+    const part = (((j.candidates || [])[0] || {}).content || {}).parts;
+    const audioPart = (part || []).find((x) => x.inlineData && x.inlineData.data);
+    if (!audioPart) { lastErr = new Error("Gemini bu parça için ses döndürmedi."); continue; }
+    ls.set("gmn." + gemDay(), gemUsed() + 1); renderGemUsage();
+    const rate = +(((audioPart.inlineData.mimeType || "").match(/rate=(\d+)/) || [0, 24000])[1]);
+    return pcmToBlob(audioPart.inlineData.data, rate);
+  }
+  throw lastErr || new Error("GEMDAY");
+}
+function gemBuild(from, budget) {
+  const items = []; let text = "", p = from;
+  while (p) {
+    const ch = book.chapters[p.c], c = ch.chunks[p.k];
+    let piece = (p.k === 0 ? ch.title + ".\n\n" : "") + speakable(c.t, c.l);
+    if (items.length && text.length + piece.length > budget) break;
+    const s = text.length; text += piece; items.push({ c: p.c, k: p.k, s, e: text.length });
+    text += c.e ? "\n\n" : " ";
+    p = nextPos(p);
+  }
+  const last = items[items.length - 1];
+  return { a: { c: from.c, k: from.k }, b: { c: last.c, k: last.k }, items, len: text.length, text: text.trim() };
+}
+const gemIdxKey = () => `gemidx|${book.id}|${S.gemVoice}`;
+async function gemSegAt(p, budget) {
+  const idx = (await idb.getAudio(gemIdxKey())) || [];
+  const f = flatIdx(p);
+  const hit = idx.find((m) => flatIdx(m.a) <= f && f <= flatIdx(m.b));
+  if (hit) { const blob = await idb.getAudio(hit.key); if (blob) return { ...hit, blob }; }
+  const mk = `${book.id}|${S.gemVoice}|${p.c}.${p.k}`;
+  if (GM.making.has(mk)) return GM.making.get(mk);
+  const pr = (async () => {
+    const seg = gemBuild(p, budget);
+    const blob = await gemSynth(seg.text);
+    const meta = { key: `gem|${mk}|${seg.len}`, a: seg.a, b: seg.b, items: seg.items, len: seg.len };
+    await idb.putAudio(meta.key, blob);
+    const idx2 = ((await idb.getAudio(gemIdxKey())) || []).filter((m) => m.key !== meta.key); idx2.push(meta);
+    await idb.putAudio(gemIdxKey(), idx2);
+    return { ...meta, blob };
+  })();
+  GM.making.set(mk, pr); pr.finally(() => GM.making.delete(mk)).catch(() => {});
+  return pr;
+}
+async function gemPlay(seg, run, at) {
+  GM.seg = seg;
+  if (audio.src) URL.revokeObjectURL(audio.src);
+  audio.src = URL.createObjectURL(seg.blob);
+  await new Promise((res) => { audio.addEventListener("loadedmetadata", res, { once: true }); audio.addEventListener("error", res, { once: true }); });
+  if (run !== GM.run || !playing) return;
+  const it = seg.items.find((i) => i.c === at.c && i.k === at.k);
+  if (it && it.s > 0 && isFinite(audio.duration)) audio.currentTime = (audio.duration * it.s) / seg.len;
+  audio.playbackRate = S.rate; audio.preservesPitch = true;
+  try { await audio.play(); setStatus(""); } catch (e) { if (run === GM.run) { stopPlaying(); setStatus("Oynatılamadı: " + e.message, true); } return; }
+  const n = nextPos(seg.b);
+  GM.next = n ? gemSegAt(n, 3000) : null; if (GM.next) GM.next.catch(() => {});
+}
+async function gemStart() {
+  const run = ++GM.run; GM.seg = null; GM.next = null;
+  highlight(true); saveProgress(); setStatus("Ses hazırlanıyor… İlk seferde 10-30 saniye sürebilir.");
+  try { const seg = await gemSegAt(pos, 600); if (run !== GM.run || !playing) return; await gemPlay(seg, run, pos); }
+  catch (e) { if (run === GM.run) gemErr(e); }
+}
+async function gemNext() {
+  const run = GM.run; const seg = GM.seg; if (!seg) return;
+  const n = nextPos(seg.b);
+  if (!n) { stopPlaying(); setStatus("Kitap bitti."); return; }
+  const chg = n.c !== pos.c; pos = n; if (chg) renderChapter(); else highlight(true); saveProgress();
+  setStatus("Sonraki parça hazırlanıyor…");
+  try { const next = await (GM.next || gemSegAt(n, 3000)); if (run !== GM.run || !playing) return; await gemPlay(next, run, n); }
+  catch (e) { if (run === GM.run) gemErr(e); }
+}
+function gemTrack() {
+  const seg = GM.seg; if (!seg || !isFinite(audio.duration) || !audio.duration) return;
+  const ch = (audio.currentTime / audio.duration) * seg.len;
+  const it = seg.items.find((i) => ch < i.e + 1) || seg.items[seg.items.length - 1];
+  if (it.c === pos.c && it.k === pos.k) return;
+  const chg = it.c !== pos.c; pos = { c: it.c, k: it.k };
+  if (chg) renderChapter(); else highlight(true); saveProgress();
+}
+function gemErr(e) {
+  playing = false; updatePlay(); keepAwake(false);
+  const m = e.message || String(e);
+  setStatus(m === "GEMDAY" ? "Gemini'nin bugünkü ücretsiz hakkı bitti, yarın yenilenir. Bu arada ayarlardan başka bir sese geçebilirsin."
+    : /Failed to fetch|NetworkError|Load failed/i.test(m) ? "Gemini'ye bağlanılamadı. İnternet bağlantını kontrol edip tekrar oynat."
+    : "Gemini hatası: " + m, true);
+}
+
 async function elLoadVoices() {
   const sel = $("#elVoice");
   if (IS_ARTIFACT || !E.key) { sel.innerHTML = ""; sel.add(new Option("Önce anahtarı gir", "")); return; }
@@ -744,13 +894,15 @@ function refreshEngineUI() {
   $("#googleFields").hidden = S.engine !== "google" || IS_ARTIFACT;
   $("#edgeFields").hidden = S.engine !== "edgeread" || IS_ARTIFACT; $("#edgeOpt").hidden = IS_ARTIFACT;
   $("#edgeNotEdge").hidden = IS_EDGE;
+  $("#gemFields").hidden = S.engine !== "gemini" || IS_ARTIFACT; $("#gemOpt").hidden = IS_ARTIFACT;
   $("#elFields").hidden = S.engine !== "eleven" || IS_ARTIFACT; $("#elevenOpt").hidden = IS_ARTIFACT;
   $("#exportField").hidden = !(eng === "google" || eng === "eleven");
   $("#claudeVoiceField").hidden = !claude;
   document.querySelectorAll(".deviceOnly").forEach((el) => (el.hidden = eng !== "device" || S.engine === "edgeread"));
   const ph = $("#pagesHint"); ph.hidden = !IS_ARTIFACT; ph.innerHTML = "";
   if (IS_ARTIFACT) { ph.append("Sınırsız ve en doğal Google sesleri ile MP3 indirme için uygulamanın tam sürümünü aç: "); const a = document.createElement("a"); a.href = PAGES_URL; a.target = "_blank"; a.rel = "noopener"; a.textContent = PAGES_URL; ph.appendChild(a); }
-  if (!IS_ARTIFACT && S.engine === "edgeread") hint.textContent = "Uygulamanın içindeki oynat düğmesi bu seçenekte telefonun sesini kullanır. Doğal ses için aşağıdaki adımları izle.";
+  if (!IS_ARTIFACT && S.engine === "gemini") hint.textContent = GM.key ? "Google'ın Gemini yapay zekâ sesiyle, sesli kitap anlatıcısı gibi okur. Ücretsiz hak her gün yenilenir." : "Gemini sesini kullanmak için aşağıya ücretsiz API anahtarını yapıştır. Anahtar girilene kadar telefonun sesi kullanılır.";
+  else if (!IS_ARTIFACT && S.engine === "edgeread") hint.textContent = "Uygulamanın içindeki oynat düğmesi bu seçenekte telefonun sesini kullanır. Doğal ses için aşağıdaki adımları izle.";
   else if (!IS_ARTIFACT && S.engine === "eleven") hint.textContent = E.key ? "ElevenLabs sesiyle okunur. Ücretsiz planda ayda 10.000 kredi var; bu yaklaşık 10-20 dakikalık okuma eder." : "ElevenLabs sesini kullanmak için aşağıya API anahtarını yapıştır. Anahtar girilene kadar telefonun sesi kullanılır.";
   else if (!IS_ARTIFACT) hint.textContent = S.engine === "google" ? (G.key ? "Google'ın Türkçe sinir ağı sesleri. Okunan bölüm telefonda saklanır." : "Google sesini kullanmak için aşağıya API anahtarını yapıştır. Anahtar girilene kadar telefonun sesi kullanılır.") : "";
   $("#speed").min = claude ? 0.7 : 0.6; $("#speed").max = claude ? 1.5 : 2;
@@ -759,6 +911,7 @@ function refreshEngineUI() {
 function speakCurrent() {
   if (engineNow() === "claude") return claudeStart();
   if (isCloud()) return gStart();
+  if (engineNow() === "gemini") return gemStart();
   if (!synth) { setStatus("Bu tarayıcı sesli okumayı desteklemiyor. Chrome veya Safari'de aç.", true); stopPlaying(); return; }
   const my = ++token;
   synth.cancel();
@@ -776,7 +929,7 @@ function speakCurrent() {
   saveProgress();
 }
 function startPlaying() { if (!book) return; playing = true; updatePlay(); keepAwake(true); speakCurrent(); }
-function stopPlaying() { playing = false; token++; ttsRun++; gRun++; audio.pause(); if (tts) tts.stop().catch(() => {}); if (synth) synth.cancel(); updatePlay(); keepAwake(false); }
+function stopPlaying() { playing = false; token++; ttsRun++; gRun++; GM.run++; audio.pause(); if (tts) tts.stop().catch(() => {}); if (synth) synth.cancel(); updatePlay(); keepAwake(false); }
 function toggle() { playing ? stopPlaying() : startPlaying(); }
 function updatePlay() {
   $("#playIcon").innerHTML = playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5l11 7-11 7z"/>';
@@ -929,13 +1082,15 @@ function applySettingsUI() {
 function rateChanged(restart) {
   applySettingsUI(); saveSettings();
   if (engineNow() === "claude") { if (tts && tts.setRate) tts.setRate(S.rate).catch(() => {}); }
-  else if (isCloud()) audio.playbackRate = S.rate;
+  else if (isCloud() || engineNow() === "gemini") audio.playbackRate = S.rate;
   else if (restart && playing) speakCurrent();
 }
 $("#speedBtn").onclick = () => { const sp = speeds(); const i = sp.findIndex((s) => s >= S.rate - 0.01); S.rate = sp[(i + 1) % sp.length]; rateChanged(true); };
 $("#speed").oninput = (e) => { S.rate = +e.target.value; rateChanged(false); };
 $("#speed").onchange = () => rateChanged(true);
 $("#engine").onchange = (e) => { const was = playing; stopPlaying(); S.engine = e.target.value; const sp = speeds(); if (S.rate > sp[sp.length - 1]) S.rate = sp[sp.length - 1]; saveSettings(); refreshEngineUI(); applySettingsUI(); if (was) startPlaying(); };
+$("#gmKey").onchange = (e) => { GM.key = e.target.value.trim(); ls.set("gmkey", GM.key); gemLoadModels(); refreshEngineUI(); };
+$("#gmVoice").onchange = (e) => { S.gemVoice = e.target.value; saveSettings(); if (playing) speakCurrent(); };
 $("#elKey").onchange = (e) => { E.key = e.target.value.trim(); ls.set("elkey", E.key); gCache.clear(); elLoadVoices(); refreshEngineUI(); };
 $("#elVoice").onchange = (e) => { S.elVoice = e.target.value; saveSettings(); if (playing) speakCurrent(); };
 $("#elModel").onchange = (e) => { S.elModel = e.target.value; saveSettings(); elCredits(); if (playing) speakCurrent(); };
@@ -970,6 +1125,7 @@ $("#voiceTr").onchange = (e) => { S.voiceTr = e.target.value; saveSettings(); if
 $("#voiceEn").onchange = (e) => { S.voiceEn = e.target.value; saveSettings(); if (playing) speakCurrent(); };
 $("#wake").onchange = (e) => { S.wake = e.target.checked; saveSettings(); keepAwake(playing && S.wake); };
 $("#testBtn").onclick = () => {
+  if (engineNow() === "gemini") { stopPlaying(); if (!book) return; playing = true; updatePlay(); keepAwake(true); gemStart(); closeSheets(); return; }
   if (isCloud()) { stopPlaying(); if (!book) return; playing = true; updatePlay(); gStart(); closeSheets(); return; }
   if (engineNow() === "claude") { stopPlaying(); tts.speak("Merhaba! Kitabını bu sesle okuyacağım. Beğenmezsen ses rengini değiştirebilirsin.", { voice: S.claudeVoice, rate: S.rate, language: "tr" }).catch((e) => claudeError(e)); return; }
   if (!synth) return setStatus("Bu tarayıcı sesli okumayı desteklemiyor.", true);
@@ -990,7 +1146,8 @@ if ("mediaSession" in navigator) try {
 (async () => {
   if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   $("#gKey").value = G.key;
-  $("#elKey").value = E.key; $("#elModel").value = S.elModel;
+  $("#elKey").value = E.key; $("#elModel").value = S.elModel; $("#gmKey").value = GM.key;
+  for (const [v, d] of GEM_VOICES) $("#gmVoice").add(new Option(`${v} (${d})`, v)); $("#gmVoice").value = S.gemVoice; gemLoadModels();
   applySettingsUI(); refreshEngineUI(); gLoadVoices(); elLoadVoices();
   (async () => {
     try { const c = window.claude; const t = c && typeof c.use === "function" ? await c.use("tts") : null; if (t) { wireTts(t); ttsLangs = t.languages ? await t.languages().catch(() => null) : null; } } catch {}
