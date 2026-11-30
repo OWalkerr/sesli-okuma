@@ -82,3 +82,7 @@ Sonuç: Türkçe'de en doğal ve anlaşılır ses şu an ücretsiz yollar içind
 - [epub_to_audiobook](https://github.com/p0n1/epub_to_audiobook): EPUB için, Edge TTS destekli.
 
 Bu proje bunlardan farklı olarak **PDF'e** odaklanıyor (üst/alt bilgi, tireleme, sayfa arası paragraf birleştirme) ve sadece dosya üretmek yerine okurken dinlemeye yarayan bir arayüz sunuyor.
+
+## Telefon sürümü (kurulum gerektirmez)
+
+`web/sesli-okuma.html` tek dosyalık bir web uygulaması. PDF telefonun tarayıcısında (pdf.js) okunur ve telefonun kendi Türkçe sesiyle (Web Speech API) seslendirilir. Hiçbir şey sunucuya gönderilmez, kitaplar telefonun tarayıcısında saklanır. Sınırlar: MP3 dışa aktarma ve taranmış PDF (OCR) bu sürümde yok, ses kalitesi telefona yüklü Türkçe sese bağlı.
