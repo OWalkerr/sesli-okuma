@@ -209,6 +209,7 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
   <div class="field" id="exportField" hidden>
     <label>MP3 olarak indir</label>
     <button class="btn" id="gExport" type="button">Bu bölümü indir</button>
+    <button class="btn" id="gemExportOne" type="button" hidden>Tüm kitabı tek MP3 olarak indir</button>
     <button class="btn" id="gemExportAll" type="button" hidden>Tüm kitabı bölüm bölüm hazırla</button>
     <p class="hint" id="exportHint" hidden>Hazırlanan bölümler telefonda saklanır. Günlük ücretsiz hak biterse kaldığı yerden yarın devam eder.</p>
     <div class="hint" id="gExportStatus"></div><div id="gExportLinks"></div></div>
@@ -904,7 +905,7 @@ function refreshEngineUI() {
   $("#gemFields").hidden = S.engine !== "gemini" || IS_ARTIFACT; $("#gemOpt").hidden = IS_ARTIFACT;
   $("#elFields").hidden = S.engine !== "eleven" || IS_ARTIFACT; $("#elevenOpt").hidden = IS_ARTIFACT;
   $("#exportField").hidden = !(eng === "google" || eng === "eleven" || eng === "gemini");
-  $("#gemExportAll").hidden = $("#exportHint").hidden = eng !== "gemini";
+  $("#gemExportAll").hidden = $("#gemExportOne").hidden = $("#exportHint").hidden = eng !== "gemini";
   $("#dlBtn").hidden = $("#exportField").hidden;
   $("#claudeVoiceField").hidden = !claude;
   document.querySelectorAll(".deviceOnly").forEach((el) => (el.hidden = eng !== "device" || S.engine === "edgeread"));
@@ -1132,19 +1133,24 @@ function gemExportMsg(e, done) {
     : "Hata: " + m) + (done ? ` (${done} bölüm hazır)` : "");
 }
 let exporting = false;
-$("#gemExportAll").onclick = async () => {
+const exportBtns = () => ["#gExport", "#gemExportAll", "#gemExportOne"].map((id) => $(id));
+async function gemExportBook(single) {
   if (exporting || !book || engineNow() !== "gemini") return;
-  exporting = true; $("#gemExportAll").disabled = $("#gExport").disabled = true; $("#gExportLinks").innerHTML = "";
-  const st = $("#gExportStatus"); let done = 0;
+  exporting = true; exportBtns().forEach((b) => (b.disabled = true)); $("#gExportLinks").innerHTML = "";
+  const st = $("#gExportStatus"); let done = 0; const parts = [];
   try {
     for (let ci = 0; ci < book.chapters.length; ci++) {
       const blob = await gemChapterBlob(ci, (k, n) => (st.textContent = `Bölüm ${ci + 1}/${book.chapters.length} hazırlanıyor (%${Math.round((100 * k) / n)})`));
-      addDownload(blob, chapterFile(ci), false); done++;
+      if (single) parts.push(blob); else addDownload(blob, chapterFile(ci), false);
+      done++;
     }
-    st.textContent = "Tüm bölümler hazır. Aşağıdaki bağlantılara dokunarak indir.";
+    if (single) { st.textContent = "Kitap hazır, indiriliyor."; addDownload(new Blob(parts, { type: "audio/mpeg" }), `${safeName(book.title)}.mp3`, true); }
+    else st.textContent = "Tüm bölümler hazır. Aşağıdaki bağlantılara dokunarak indir.";
   } catch (e) { st.textContent = gemExportMsg(e, done); }
-  finally { exporting = false; $("#gemExportAll").disabled = $("#gExport").disabled = false; }
-};
+  finally { exporting = false; exportBtns().forEach((b) => (b.disabled = false)); }
+}
+$("#gemExportAll").onclick = () => gemExportBook(false);
+$("#gemExportOne").onclick = () => gemExportBook(true);
 $("#dlBtn").onclick = () => { openSheet("#setSheet"); $("#exportField").scrollIntoView({ block: "center" }); };
 $("#gExport").onclick = async () => {
   const st = $("#gExportStatus");
