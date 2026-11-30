@@ -111,6 +111,9 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
       <div class="book" id="bookName">Sesli Okuma</div>
       <div class="chap" id="chapName"></div>
     </div>
+    <button class="ib" id="dlBtn" aria-label="MP3 indir" hidden>
+      <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+    </button>
     <button class="ib" id="setBtn" aria-label="Ses ayarları">
       <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
     </button>
@@ -204,7 +207,12 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
       </select></div>
     <p class="hint" id="elCredits"></p>
   </div>
-  <div class="field" id="exportField" hidden><button class="btn" id="gExport">Bu bölümü MP3 olarak indir</button><div class="hint" id="gExportStatus"></div></div>
+  <div class="field" id="exportField" hidden>
+    <label>MP3 olarak indir</label>
+    <button class="btn" id="gExport" type="button">Bu bölümü indir</button>
+    <button class="btn" id="gemExportAll" type="button" hidden>Tüm kitabı bölüm bölüm hazırla</button>
+    <p class="hint" id="exportHint" hidden>Hazırlanan bölümler telefonda saklanır. Günlük ücretsiz hak biterse kaldığı yerden yarın devam eder.</p>
+    <div class="hint" id="gExportStatus"></div><div id="gExportLinks"></div></div>
   <p class="hint" id="pagesHint" hidden></p>
   <div class="field" id="claudeVoiceField"><label for="claudeVoice">Claude ses rengi</label>
     <select id="claudeVoice">
@@ -699,7 +707,7 @@ function gemBuild(from, budget) {
   while (p) {
     const ch = book.chapters[p.c], c = ch.chunks[p.k];
     let piece = (p.k === 0 ? ch.title + ".\n\n" : "") + speakable(c.t, c.l);
-    if (items.length && text.length + piece.length > budget) break;
+    if (items.length && (p.c !== from.c || text.length + piece.length > budget)) break;
     const s = text.length; text += piece; items.push({ c: p.c, k: p.k, s, e: text.length });
     text += c.e ? "\n\n" : " ";
     p = nextPos(p);
@@ -708,10 +716,10 @@ function gemBuild(from, budget) {
   return { a: { c: from.c, k: from.k }, b: { c: last.c, k: last.k }, items, len: text.length, text: text.trim() };
 }
 const gemIdxKey = () => `gemidx|${book.id}|${S.gemVoice}`;
-async function gemSegAt(p, budget) {
+async function gemSegAt(p, budget, exact) {
   const idx = (await idb.getAudio(gemIdxKey())) || [];
   const f = flatIdx(p);
-  const hit = idx.find((m) => flatIdx(m.a) <= f && f <= flatIdx(m.b));
+  const hit = idx.find((m) => (exact ? flatIdx(m.a) === f : flatIdx(m.a) <= f && f <= flatIdx(m.b)));
   if (hit) { const blob = await idb.getAudio(hit.key); if (blob) return { ...hit, blob }; }
   const mk = `${book.id}|${S.gemVoice}|${p.c}.${p.k}`;
   if (GM.making.has(mk)) return GM.making.get(mk);
@@ -896,7 +904,9 @@ function refreshEngineUI() {
   $("#edgeNotEdge").hidden = IS_EDGE;
   $("#gemFields").hidden = S.engine !== "gemini" || IS_ARTIFACT; $("#gemOpt").hidden = IS_ARTIFACT;
   $("#elFields").hidden = S.engine !== "eleven" || IS_ARTIFACT; $("#elevenOpt").hidden = IS_ARTIFACT;
-  $("#exportField").hidden = !(eng === "google" || eng === "eleven");
+  $("#exportField").hidden = !(eng === "google" || eng === "eleven" || eng === "gemini");
+  $("#gemExportAll").hidden = $("#exportHint").hidden = eng !== "gemini";
+  $("#dlBtn").hidden = $("#exportField").hidden;
   $("#claudeVoiceField").hidden = !claude;
   document.querySelectorAll(".deviceOnly").forEach((el) => (el.hidden = eng !== "device" || S.engine === "edgeread"));
   const ph = $("#pagesHint"); ph.hidden = !IS_ARTIFACT; ph.innerHTML = "";
@@ -1102,8 +1112,52 @@ $("#gVoiceTr").onchange = (e) => { S.gVoiceTr = e.target.value; saveSettings(); 
 $("#gVoiceEn").onchange = (e) => { S.gVoiceEn = e.target.value; saveSettings(); };
 $("#gLimit").onchange = (e) => { const v = Math.max(0, +e.target.value || 0); if (gTier(S.gVoiceTr) === "p") S.gLimitP = v; else S.gLimitB = v; saveSettings(); renderUsage(); };
 const safeName = (s) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+function addDownload(blob, name, click) {
+  const a = document.createElement("a"); a.className = "dl"; a.href = URL.createObjectURL(blob);
+  a.download = name; a.textContent = "İndir: " + name; $("#gExportLinks").appendChild(a);
+  if (click) a.click();
+}
+async function gemChapterBlob(ci, onProg) {
+  const ch = book.chapters[ci]; const blobs = []; let p = { c: ci, k: 0 };
+  while (p && p.c === ci) {
+    onProg(p.k, ch.chunks.length);
+    const seg = await gemSegAt(p, 3000, true);
+    blobs.push(seg.blob); p = nextPos(seg.b);
+  }
+  return new Blob(blobs, { type: "audio/mpeg" });
+}
+const chapterFile = (ci) => `${safeName(book.title)} - ${String(ci + 1).padStart(2, "0")}. ${safeName(book.chapters[ci].title)}.mp3`;
+function gemExportMsg(e, done) {
+  const m = e.message || String(e);
+  return (m === "GEMDAY" ? "Gemini'nin bugünkü ücretsiz hakkı bitti. Hazırlanan kısımlar saklandı, yarın aynı düğmeyle kaldığı yerden devam et."
+    : "Hata: " + m) + (done ? ` (${done} bölüm hazır)` : "");
+}
+let exporting = false;
+$("#gemExportAll").onclick = async () => {
+  if (exporting || !book || engineNow() !== "gemini") return;
+  exporting = true; $("#gemExportAll").disabled = $("#gExport").disabled = true; $("#gExportLinks").innerHTML = "";
+  const st = $("#gExportStatus"); let done = 0;
+  try {
+    for (let ci = 0; ci < book.chapters.length; ci++) {
+      const blob = await gemChapterBlob(ci, (k, n) => (st.textContent = `Bölüm ${ci + 1}/${book.chapters.length} hazırlanıyor (%${Math.round((100 * k) / n)})`));
+      addDownload(blob, chapterFile(ci), false); done++;
+    }
+    st.textContent = "Tüm bölümler hazır. Aşağıdaki bağlantılara dokunarak indir.";
+  } catch (e) { st.textContent = gemExportMsg(e, done); }
+  finally { exporting = false; $("#gemExportAll").disabled = $("#gExport").disabled = false; }
+};
+$("#dlBtn").onclick = () => { openSheet("#setSheet"); $("#exportField").scrollIntoView({ block: "center" }); };
 $("#gExport").onclick = async () => {
   const st = $("#gExportStatus");
+  if (engineNow() === "gemini") {
+    if (exporting || !book) return;
+    exporting = true; $("#gExport").disabled = $("#gemExportAll").disabled = true; $("#gExportLinks").innerHTML = "";
+    const ci = pos.c;
+    try { const blob = await gemChapterBlob(ci, (k, n) => (st.textContent = `Hazırlanıyor: %${Math.round((100 * k) / n)}`)); st.textContent = ""; addDownload(blob, chapterFile(ci), true); }
+    catch (e) { st.textContent = gemExportMsg(e, 0); }
+    finally { exporting = false; $("#gExport").disabled = $("#gemExportAll").disabled = false; }
+    return;
+  }
   if (!isCloud() || !book) { st.textContent = "MP3 indirmek için önce ElevenLabs ya da Google sesini ve anahtarını ayarla."; return; }
   const ci = pos.c, ch = book.chapters[ci]; const blobs = [];
   $("#gExport").disabled = true;
