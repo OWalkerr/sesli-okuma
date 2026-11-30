@@ -1,0 +1,879 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d6b6b"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style></head><body>
+<title>Sesli Okuma</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: tek sütun okuma alanı, üstte ince başlık, altta başparmakla ulaşılan oynatıcı */
+:root {
+  --bg: #eef1f4; --surface: #ffffff; --ink: #18212b; --muted: #5d6b79; --line: #d6dde4;
+  --accent: #0d6b6b; --accent-ink: #ffffff; --mark: #cfe9e4; --danger: #a33a2b;
+  --read: "Literata", Georgia, "Times New Roman", serif;
+  --ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --reading-size: 19px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10151b; --surface: #18202a; --ink: #dde4ea; --muted: #8b99a6; --line: #2a3541;
+  --accent: #52bfb0; --accent-ink: #0b1a1a; --mark: #1f4744; --danger: #e8806f; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #10151b; --surface: #18202a; --ink: #dde4ea; --muted: #8b99a6; --line: #2a3541;
+  --accent: #52bfb0; --accent-ink: #0b1a1a; --mark: #1f4744; --danger: #e8806f; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--ui); -webkit-tap-highlight-color: transparent; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+
+.app { min-height: 100%; display: flex; flex-direction: column; }
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 4px; padding-block: 6px;
+  padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+.top .names { flex: 1; min-width: 0; }
+.top .book { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .chap { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ib { border: 0; background: transparent; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex: none; }
+.ib:hover { background: var(--bg); }
+.ib svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.reader { max-width: 38rem; margin: 0 auto; font-family: var(--read); font-size: var(--reading-size); line-height: 1.7; }
+.reader h1 { font-size: 1.45em; line-height: 1.25; margin: 8px 0 20px; text-wrap: balance; font-weight: 600; }
+.reader p { margin: 0 0 1em; }
+.reader .pg { display: block; font: 500 11px/1 var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 22px 0 10px; }
+.reader .c { border-radius: 4px; transition: background-color .25s; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.reader .c.cur { background: var(--mark); }
+.example { font: 13px/1.45 var(--ui); color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 18px; }
+
+.player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line);
+  padding-top: 8px; padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.prog { display: flex; align-items: center; gap: 10px; font: 12px var(--ui); color: var(--muted); font-variant-numeric: tabular-nums; max-width: 38rem; margin: 0 auto; }
+.bar { flex: 1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.ctl { display: flex; align-items: center; justify-content: space-between; max-width: 26rem; margin: 6px auto 0; }
+.play { width: 60px; height: 60px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
+.play svg { width: 26px; height: 26px; fill: currentColor; stroke: none; }
+.speed { border: 1px solid var(--line); background: transparent; border-radius: 10px; height: 36px; padding: 0 8px; min-width: 56px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.status { text-align: center; font-size: 12px; color: var(--muted); min-height: 18px; margin-top: 2px; }
+.status.err { color: var(--danger); }
+
+/* çekmece */
+.scrim { position: fixed; inset: 0; background: rgb(0 0 0 / .35); z-index: 20; }
+.sheet { position: fixed; z-index: 21; top: 0; bottom: 0; left: 0; width: min(360px, 88vw); background: var(--surface); overflow-y: auto;
+  padding-block: calc(env(safe-area-inset-top, 0px) + 12px) calc(env(safe-area-inset-bottom, 0px) + 20px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: 16px; box-shadow: 0 0 30px rgb(0 0 0 / .25);
+  display: flex; flex-direction: column; gap: 18px; }
+.sheet.right { left: auto; right: 0; padding-left: 16px; padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.sheet h2 { font: 600 11px/1 var(--ui); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+.sheet .head { display: flex; align-items: center; justify-content: space-between; }
+.sheet .head strong { font-size: 17px; }
+.upload { display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px dashed var(--accent); color: var(--accent);
+  border-radius: 14px; padding: 14px; font-weight: 600; cursor: pointer; text-align: center; }
+.upload input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.list li { display: flex; align-items: center; gap: 8px; border-radius: 10px; }
+.list li > button.open { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; padding: 10px; border-radius: 10px; }
+.list li > button.open:hover { background: var(--bg); }
+.list li.active > button.open { background: var(--mark); }
+.list .t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list .s { display: block; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.list .del { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 8px; border-radius: 8px; flex: none; }
+.list .del.armed { color: var(--danger); font-weight: 600; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { font-weight: 500; }
+.field select, .field input[type=range] { width: 100%; accent-color: var(--accent); }
+.check input { accent-color: var(--accent); width: 18px; height: 18px; }
+.field input[type=password], .field input[type=number] { width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 10px; }
+.field select { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 10px; }
+.hint { font-size: 13px; color: var(--muted); line-height: 1.45; }
+.check { display: flex; gap: 10px; align-items: center; }
+.btn { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 10px 14px; font-weight: 500; }
+.gbox { display: flex; flex-direction: column; gap: 14px; }
+.hint a { color: var(--accent); word-break: break-all; }
+.dl { display: block; color: var(--accent); font-weight: 600; margin-top: 6px; word-break: break-word; }
+.busy { font-size: 13px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="app">
+  <header class="top">
+    <button class="ib" id="menuBtn" aria-label="Kitaplık ve bölümler">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+    </button>
+    <div class="names">
+      <div class="book" id="bookName">Sesli Okuma</div>
+      <div class="chap" id="chapName"></div>
+    </div>
+    <button class="ib" id="setBtn" aria-label="Ses ayarları">
+      <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <article class="reader" id="reader"></article>
+  </main>
+
+  <footer class="player">
+    <div class="prog"><span id="pct">%0</span><div class="bar"><i id="bar"></i></div><span id="pages">s. 1</span></div>
+    <div class="ctl">
+      <button class="ib" id="prevCh" aria-label="Önceki bölüm"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 6l-8 6 8 6z"/></svg></button>
+      <button class="ib" id="prev" aria-label="Önceki cümle"><svg viewBox="0 0 24 24"><path d="M12 7l-5 5 5 5M18 7l-5 5 5 5"/></svg></button>
+      <button class="play" id="play" aria-label="Oynat"><svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5l11 7-11 7z"/></svg></button>
+      <button class="ib" id="next" aria-label="Sonraki cümle"><svg viewBox="0 0 24 24"><path d="M12 7l5 5-5 5M6 7l5 5-5 5"/></svg></button>
+      <button class="speed" id="speedBtn" aria-label="Okuma hızı">1×</button>
+    </div>
+    <div class="status" id="status" role="status"></div>
+  </footer>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+
+<aside class="sheet" id="libSheet" hidden aria-label="Kitaplık">
+  <div class="head"><strong>Kitaplık</strong><button class="ib" data-close aria-label="Kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <label class="upload" id="uploadLabel">
+    <input type="file" id="file" accept="application/pdf,.pdf">
+    <svg viewBox="0 0 24 24" width="20" height="20" style="stroke:currentColor;fill:none;stroke-width:1.8"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+    <span id="uploadText">PDF seç</span>
+  </label>
+  <div class="busy" id="busy" hidden></div>
+  <section><h2>Kitaplarım</h2><ul class="list" id="books"></ul></section>
+  <section id="chapSec"><h2>Bölümler</h2><ul class="list" id="chapters"></ul></section>
+</aside>
+
+<aside class="sheet right" id="setSheet" hidden aria-label="Ses ayarları">
+  <div class="head"><strong>Ses ayarları</strong><button class="ib" data-close aria-label="Kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="field"><label for="engine">Okuyan</label>
+    <select id="engine">
+      <option value="google" id="googleOpt">Google sesi (en doğal, kendi anahtarınla)</option>
+      <option value="claude" id="claudeOpt">Claude sesi (doğal, insan gibi)</option>
+      <option value="device">Telefonun kendi sesi</option>
+    </select>
+    <p class="hint" id="engineHint"></p></div>
+  <div class="gbox" id="googleFields" hidden>
+    <div class="field"><label for="gKey">Google API anahtarı</label>
+      <input type="password" id="gKey" autocomplete="off" spellcheck="false" placeholder="AIza…">
+      <p class="hint" id="gKeyHint">Anahtar sadece bu telefonda saklanır ve yalnızca Google'a gönderilir.</p></div>
+    <div class="field"><label for="gVoiceTr">Türkçe ses</label><select id="gVoiceTr"></select></div>
+    <div class="field"><label for="gVoiceEn">İngilizce ses</label><select id="gVoiceEn"></select></div>
+    <div class="field"><label for="gLimit">Aylık güvenli sınır (karakter)</label>
+      <input type="number" id="gLimit" min="0" step="10000" inputmode="numeric">
+      <p class="hint" id="gUsage"></p></div>
+    <div class="field"><button class="btn" id="gExport">Bu bölümü MP3 olarak indir</button><div class="hint" id="gExportStatus"></div></div>
+  </div>
+  <p class="hint" id="pagesHint" hidden></p>
+  <div class="field" id="claudeVoiceField"><label for="claudeVoice">Claude ses rengi</label>
+    <select id="claudeVoice">
+      <option value="buttery">Sıcak</option><option value="airy">Hafif</option>
+      <option value="glassy">Berrak</option><option value="rounded">Yumuşak</option>
+    </select></div>
+  <div class="field deviceOnly"><label for="voiceTr">Türkçe ses</label><select id="voiceTr"></select></div>
+  <div class="field deviceOnly"><label for="voiceEn">İngilizce ses</label><select id="voiceEn"></select></div>
+  <div class="field"><label for="mode">Dil</label>
+    <select id="mode">
+      <option value="auto">Otomatik (İngilizceyi İngilizce oku)</option>
+      <option value="tr">Hep Türkçe ses</option>
+      <option value="en">Hep İngilizce ses</option>
+    </select></div>
+  <div class="field"><label for="speed">Hız: <span id="speedVal">1×</span></label><input type="range" id="speed" min="0.6" max="2" step="0.05" value="1"></div>
+  <div class="field deviceOnly"><label for="pitch">Ses tonu: <span id="pitchVal">1.0</span></label><input type="range" id="pitch" min="0.7" max="1.3" step="0.05" value="1"></div>
+  <div class="field"><label for="fontSize">Yazı boyu: <span id="fontVal">19</span></label><input type="range" id="fontSize" min="15" max="26" step="1" value="19"></div>
+  <label class="check"><input type="checkbox" id="wake" checked> Okurken ekranı açık tut</label>
+  <button class="btn" id="testBtn">Sesi dene</button>
+  <p class="hint" id="voiceHint"></p>
+  <p class="hint deviceOnly">Daha doğal ses için telefonun yüksek kaliteli Türkçe sesini indir. Android: Ayarlar › Erişilebilirlik › Metin okuma › Google konuşma hizmetleri › Ses verilerini yükle › Türkçe. iPhone: Ayarlar › Erişilebilirlik › Seslendirilen içerik › Sesler › Türkçe › Yelda (Geliştirilmiş). Sonra bu sayfayı yenile.</p>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const synth = window.speechSynthesis;
+
+/* ------------------------------------------------------------ küçük depo yardımcıları */
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem("so." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("so." + k, JSON.stringify(v)); } catch {} },
+};
+const idb = (() => {
+  let dbp = null;
+  function db() {
+    if (!dbp) dbp = new Promise((res, rej) => {
+      try {
+        const r = indexedDB.open("sesli-okuma", 2);
+        r.onupgradeneeded = () => { const d = r.result;
+          if (!d.objectStoreNames.contains("books")) d.createObjectStore("books", { keyPath: "id" });
+          if (!d.objectStoreNames.contains("audio")) d.createObjectStore("audio"); };
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      } catch (e) { rej(e); }
+    });
+    return dbp;
+  }
+  const tx = async (mode, fn, store = "books") => { const d = await db(); return new Promise((res, rej) => {
+    const t = d.transaction(store, mode); const st = t.objectStore(store); const r = fn(st);
+    t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }); };
+  return {
+    all: () => tx("readonly", (s) => s.getAll()).catch(() => []),
+    put: (b) => tx("readwrite", (s) => s.put(b)).catch(() => null),
+    del: (id) => tx("readwrite", (s) => s.delete(id)).catch(() => null),
+    getAudio: (k) => tx("readonly", (s) => s.get(k), "audio").catch(() => null),
+    putAudio: (k, v) => tx("readwrite", (s) => s.put(v, k), "audio").catch(() => null),
+  };
+})();
+
+/* ------------------------------------------------------------ metin işleme */
+const TR_CHARS = /[çğıöşüÇĞİÖŞÜ]/g;
+const TR_W = new Set("ve bir bu da de için ile çok daha gibi ama ne olan olarak kadar sonra en değil var yok ben sen o biz siz onlar şey her mi mı mu mü ki ya hem çünkü ancak fakat veya ise diye bile göre".split(" "));
+const EN_W = new Set("the and of to a in is that it for on was with as are be this by not at from or have an they which you were but his her their has had will would there been what when who can".split(" "));
+function detectLang(t, def = "tr") {
+  const w = (t.toLowerCase().match(/[a-zçğıöşüâîû']+/g) || []);
+  if (!w.length) return def;
+  let tr = (t.match(TR_CHARS) || []).length * 1.5, en = 0;
+  for (const x of w) { if (TR_W.has(x)) tr += 2; if (EN_W.has(x)) en += 2; }
+  return tr === en ? def : tr > en ? "tr" : "en";
+}
+const ABBR = { "vb.": "ve benzeri", "vs.": "vesaire", "vd.": "ve diğerleri", "bkz.": "bakınız", "örn.": "örneğin",
+  "yy.": "yüzyıl", "dr.": "Doktor", "prof.": "Profesör", "doç.": "Doçent", "av.": "Avukat", "yrd.": "Yardımcı", "müh.": "Mühendis" };
+const NOSPLIT = new Set([...Object.keys(ABBR), "st.", "mr.", "mrs.", "ms.", "e.g.", "i.e.", "etc.", "vol.", "no.", "fig.", "s.", "sf."]);
+function splitSentences(text) {
+  text = text.replace(/\s+/g, " ").trim();
+  const out = []; let start = 0;
+  const re = /([.!?…]+["”’»)\]]*)\s+(?=["“‘«(\[]?[A-ZÇĞİÖŞÜ0-9])/g; let m;
+  while ((m = re.exec(text))) {
+    const end = m.index + m[1].length; const before = text.slice(start, end);
+    const last = before.split(" ").pop().toLowerCase();
+    if (NOSPLIT.has(last) || /^[a-zçğıöşü]\.$/.test(last) || /^\d+\.$/.test(last)) continue;
+    out.push(before.trim()); start = re.lastIndex;
+  }
+  const rest = text.slice(start).trim(); if (rest) out.push(rest);
+  return out;
+}
+function makeChunks(sents, max = 220) {
+  const out = []; let cur = "";
+  for (const s of sents) {
+    const parts = s.length > max * 1.4 ? s.split(/(?<=[,;:])\s+/) : [s];
+    for (let p of parts) {
+      while (p.length > max * 1.6) { const cut = p.lastIndexOf(" ", max); const i = cut > 40 ? cut : max; if (cur) { out.push(cur); cur = ""; } out.push(p.slice(0, i)); p = p.slice(i).trim(); }
+      if (cur && cur.length + 1 + p.length > max) { out.push(cur); cur = p; } else cur = cur ? cur + " " + p : p;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+function speakable(t, lang) {
+  if (lang === "tr") t = t.replace(/(^|[\s(])(vb|vs|vd|bkz|örn|yy|dr|prof|doç|av|yrd|müh)\./gi, (m, a, w) => a + ABBR[w.toLowerCase() + "."]);
+  return t.replace(/[•▪■□◆◇►▶※†‡§¶]/g, " ").replace(/\s+/g, " ").trim();
+}
+const clean = (s) => s.normalize("NFC").replace(/­/g, "").replace(/ﬁ/g, "fi").replace(/ﬂ/g, "fl").replace(/ﬀ/g, "ff").replace(/ /g, " ");
+
+/* ------------------------------------------------------------ PDF çıkarma */
+const PAGE_NO = /^\s*[-–—]?\s*(sayfa|page|s\.)?\s*\d{1,4}\s*(\/\s*\d+)?\s*[-–—]?\s*$/i;
+const ROMAN = /^\s*[ivxlcdm]{1,6}\s*$/i;
+const lineKey = (t) => t.trim().toLowerCase().replace(/\d+/g, "#");
+const endsHyph = /[A-Za-zÇĞİÖŞÜçğıöşü]-$/;
+function joinLines(lines) {
+  let out = "";
+  for (let l of lines) { l = l.trim(); if (!l) continue;
+    if (!out) out = l; else if (endsHyph.test(out) && /^[a-zçğıöşü]/.test(l)) out = out.slice(0, -1) + l; else out += " " + l; }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+async function pageLines(page) {
+  const vp = page.getViewport({ scale: 1 });
+  const tc = await page.getTextContent();
+  const lines = []; let cur = null;
+  for (const it of tc.items) {
+    if (!("str" in it)) continue;
+    const [a, b, , d, x, y0] = it.transform;
+    if (Math.abs(b) > Math.abs(a) * 0.5 && it.str.trim()) continue; // dikey yazı
+    const size = Math.round(Math.hypot(b, d) * 10) / 10 || it.height || 10;
+    const y = vp.height - y0; // üstten
+    if (cur && Math.abs(y - cur.y) < size * 0.5) {
+      const gap = x - cur.xEnd;
+      cur.text += (gap > size * 0.15 && !cur.text.endsWith(" ") && !it.str.startsWith(" ") ? " " : "") + it.str;
+      cur.xEnd = x + (it.width || 0); cur.size = Math.max(cur.size, it.str.trim() ? size : 0);
+    } else {
+      if (cur && cur.text.trim()) lines.push(cur);
+      cur = { y, text: it.str, size: it.str.trim() ? size : 0, xEnd: x + (it.width || 0), font: it.fontName };
+    }
+    if (it.hasEOL && cur) { if (cur.text.trim()) lines.push(cur); cur = null; }
+  }
+  if (cur && cur.text.trim()) lines.push(cur);
+  for (const l of lines) { l.text = clean(l.text); if (!l.size) l.size = 10; }
+  return { h: vp.height, lines };
+}
+
+async function resolveOutline(pdf) {
+  let ol; try { ol = await pdf.getOutline(); } catch { return []; }
+  if (!ol || !ol.length) return [];
+  const pick = ol.length >= 2 ? ol : (ol[0].items || ol);
+  const res = [];
+  for (const o of pick) {
+    try {
+      let dest = o.dest; if (typeof dest === "string") dest = await pdf.getDestination(dest);
+      if (!dest) continue;
+      const idx = typeof dest[0] === "number" ? dest[0] : await pdf.getPageIndex(dest[0]);
+      res.push({ title: (o.title || "").trim(), page: idx });
+    } catch {}
+  }
+  return res.sort((x, y) => x.page - y.page);
+}
+
+async function extractPdf(buf, onProgress) {
+  const pdf = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false, disableFontFace: true, useSystemFonts: false }).promise;
+  const n = pdf.numPages; const pages = [];
+  for (let i = 1; i <= n; i++) { pages.push(await pageLines(await pdf.getPage(i))); if (i % 5 === 0 || i === n) onProgress(i, n); }
+  const ZONE = 0.09;
+  const counts = new Map();
+  for (const p of pages) { const seen = new Set();
+    for (const l of p.lines) if (l.y < p.h * ZONE || l.y > p.h * (1 - ZONE)) seen.add(lineKey(l.text));
+    for (const k of seen) counts.set(k, (counts.get(k) || 0) + 1); }
+  const minRep = Math.max(3, Math.floor(n * 0.3));
+  const sizeCount = new Map();
+  for (const p of pages) for (const l of p.lines) sizeCount.set(l.size, (sizeCount.get(l.size) || 0) + l.text.length);
+  let body = 10, best = 0; for (const [s, c] of sizeCount) if (c > best) { best = c; body = s; }
+
+  const paras = [];
+  pages.forEach((p, pno) => {
+    const kept = p.lines.filter((l) => {
+      const zone = l.y < p.h * ZONE || l.y > p.h * (1 - ZONE);
+      return !(zone && ((counts.get(lineKey(l.text)) || 0) >= minRep || PAGE_NO.test(l.text) || ROMAN.test(l.text)));
+    });
+    let cur = [], meta = null, prev = null;
+    for (const l of kept) {
+      const newPar = !prev || (l.y - prev.y) > Math.max(l.size, prev.size) * 1.75 || (l.y < prev.y - 2) || Math.abs(l.size - prev.size) > 1;
+      if (newPar && cur.length) { paras.push({ text: joinLines(cur), page: pno, ...meta }); cur = []; }
+      if (!cur.length) meta = { size: l.size };
+      cur.push(l.text); prev = l;
+    }
+    if (cur.length) paras.push({ text: joinLines(cur), page: pno, ...meta });
+  });
+  const merged = [];
+  for (const p of paras) {
+    if (!p.text) continue;
+    const last = merged[merged.length - 1];
+    if (last && p.page === last.page + 1 && Math.abs(p.size - last.size) < 0.6 && !/[.!?:…"”»]$/.test(last.text) && /^[a-zçğıöşü(,;]/.test(p.text)) {
+      last.text = endsHyph.test(last.text) ? last.text.slice(0, -1) + p.text : last.text + " " + p.text; continue;
+    }
+    merged.push(p);
+  }
+
+  let chapters = [];
+  const outline = await resolveOutline(pdf);
+  if (outline.length) {
+    if (outline[0].page > 0) chapters.push({ title: "Giriş", start: 0, paras: [] });
+    for (const o of outline) chapters.push({ title: o.title || `Sayfa ${o.page + 1}`, start: o.page, paras: [] });
+    for (const p of merged) {
+      let ch = chapters[0]; for (const c of chapters) if (c.start <= p.page) ch = c;
+      if (!ch.paras.length && p.text.toLowerCase() === ch.title.toLowerCase()) continue;
+      ch.paras.push(p);
+    }
+  } else {
+    for (const p of merged) {
+      if (p.text.length < 90 && p.size >= body * 1.35 && !/[.,]$/.test(p.text)) { chapters.push({ title: p.text, start: p.page, paras: [] }); continue; }
+      if (!chapters.length) chapters.push({ title: "Başlangıç", start: p.page, paras: [] });
+      chapters[chapters.length - 1].paras.push(p);
+    }
+    chapters = chapters.filter((c) => c.paras.length);
+    if (chapters.length <= 1 && n > 15) {
+      chapters = [];
+      for (const p of merged) { const i = Math.floor(p.page / 10);
+        while (chapters.length <= i) { const s = chapters.length * 10; chapters.push({ title: `Sayfa ${s + 1}–${Math.min(s + 10, n)}`, start: s, paras: [] }); }
+        chapters[i].paras.push(p); }
+    }
+  }
+  let meta = {}; try { meta = (await pdf.getMetadata()).info || {}; } catch {}
+  const out = chapters.filter((c) => c.paras.length).map((c) => {
+    const chunks = [];
+    for (const p of c.paras) {
+      const cs = makeChunks(splitSentences(p.text));
+      cs.forEach((t, i) => chunks.push({ t, p: p.page, l: detectLang(t), e: i === cs.length - 1 ? 1 : 0 }));
+    }
+    return { title: c.title, start: c.start, chunks };
+  }).filter((c) => c.chunks.length);
+  return { title: (meta.Title || "").trim(), pages: n, chapters: out };
+}
+
+/* ------------------------------------------------------------ örnek kitap */
+function sampleBook() {
+  const paras = [
+    ["Nasıl kullanılır", [
+      "Bu sayfa bir örnek. Sol üstteki menüden bir PDF seç; kitap telefonunda bölümlere ayrılır ve kitap gibi sesli okunur.",
+      "Aşağıdaki büyük düğmeye bas ve dinle. Okunan cümle vurgulanır. Herhangi bir cümleye dokunursan okuma oradan devam eder.",
+      "Sağ üstteki hoparlör simgesinden ses, hız ve yazı boyunu değiştirebilirsin. Kaldığın yer kendiliğinden hatırlanır.",
+      "PDF'teki sayfa numaraları ve her sayfada tekrar eden üst bilgiler okunmaz. Satır sonunda tireyle bölünmüş kelimeler birleştirilir. Dr. Ahmet, vb. gibi kısaltmalar açılarak okunur."]],
+    ["İki dil bir arada", [
+      "Kitabında İngilizce bölümler varsa onları İngilizce sesle okurum.",
+      "This sentence is in English, so it is read with an English voice when one is available on your phone.",
+      "Sonra yine Türkçe devam ederim. İyi dinlemeler!"]],
+  ];
+  return { id: "ornek", title: "Örnek: Nasıl kullanılır", pages: 1, example: true, created: 0,
+    chapters: paras.map(([title, ps]) => ({ title, start: 0, chunks: ps.flatMap((p) => { const cs = makeChunks(splitSentences(p)); return cs.map((t, i) => ({ t, p: 0, l: detectLang(t), e: i === cs.length - 1 ? 1 : 0 })); }) })) };
+}
+
+/* ------------------------------------------------------------ durum */
+const IS_ARTIFACT = !/(^|\.)github\.io$|^localhost$|^127\.|^$/.test(location.hostname);
+const PAGES_URL = "https://owalkerr.github.io/sesli-okuma/";
+const S = Object.assign({ engine: IS_ARTIFACT ? "claude" : "google", gVoiceTr: "", gVoiceEn: "", gLimitP: 900000, gLimitB: 3800000, claudeVoice: "buttery", voiceTr: "", voiceEn: "", mode: "auto", rate: 1, pitch: 1, font: 19, wake: true }, ls.get("settings", {}));
+let books = [], book = null, pos = { c: 0, k: 0 }, playing = false, token = 0, wakeLock = null, voices = [];
+
+function setStatus(msg, err) { const el = $("#status"); el.textContent = msg || ""; el.classList.toggle("err", !!err); }
+function saveSettings() { ls.set("settings", S); }
+
+/* ------------------------------------------------------------ sesler */
+function loadVoices() {
+  if (!synth) return;
+  voices = synth.getVoices();
+  const fill = (sel, prefix, key) => {
+    const list = voices.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith(prefix));
+    list.sort((a, b) => score(b) - score(a));
+    sel.innerHTML = "";
+    if (!list.length) sel.add(new Option("Telefonda bu dilde ses yok", ""));
+    for (const v of list) sel.add(new Option(`${v.name}${v.localService ? "" : " (çevrim içi)"}`, v.voiceURI));
+    if (list.find((v) => v.voiceURI === S[key])) sel.value = S[key]; else S[key] = sel.value;
+  };
+  fill($("#voiceTr"), "tr", "voiceTr");
+  fill($("#voiceEn"), "en", "voiceEn");
+  const hasTr = voices.some((v) => v.lang.toLowerCase().startsWith("tr"));
+  $("#voiceHint").textContent = !voices.length ? "Sesler yükleniyor…" : hasTr ? "" :
+    "Bu cihazda Türkçe ses bulunamadı. Aşağıdaki adımlarla Türkçe sesi indirip sayfayı yenile.";
+  saveSettings();
+}
+function score(v) { const n = v.name.toLowerCase(); return (/natural|neural|enhanced|premium|geliştirilmiş|google|yelda|online/.test(n) ? 2 : 0) + (v.lang.includes("US") || v.lang.includes("TR") ? 1 : 0); }
+function voiceFor(lang) {
+  const use = S.mode === "auto" ? lang : S.mode;
+  const uri = use === "en" ? S.voiceEn : S.voiceTr;
+  return voices.find((v) => v.voiceURI === uri) || null;
+}
+
+/* ------------------------------------------------------------ okuma */
+function curChunk() { return book && book.chapters[pos.c] && book.chapters[pos.c].chunks[pos.k]; }
+function nextPos(p) {
+  const ch = book.chapters[p.c];
+  if (p.k + 1 < ch.chunks.length) return { c: p.c, k: p.k + 1 };
+  if (p.c + 1 < book.chapters.length) return { c: p.c + 1, k: 0 };
+  return null;
+}
+/* ---- Claude sesi (platformun doğal sesi) ---- */
+let tts = null, ttsChecked = false, ttsQueuedTo = null, ttsRun = 0, ttsLangs = null;
+const engineNow = () => (S.engine === "google" && !IS_ARTIFACT && G.key ? "google" : S.engine === "claude" && tts ? "claude" : "device");
+
+/* ---- Google Cloud sesleri (kullanıcının kendi anahtarı; aylık ücretsiz kota) ---- */
+const G = { key: ls.get("gkey", ""), voices: [] };
+const audio = new Audio(); audio.preload = "auto";
+let gRun = 0; const gCache = new Map();
+const gTier = (n) => (/Chirp|Neural2|Studio|Polyglot|News|Casual/i.test(n || "") ? "p" : "b");
+const monthKey = () => new Date().toISOString().slice(0, 7);
+const gUsage = (t) => ls.get(`use.${monthKey()}.${t}`, 0);
+const gLimit = (t) => (t === "p" ? S.gLimitP : S.gLimitB);
+const nf = (n) => n.toLocaleString("tr-TR");
+function renderUsage() {
+  const t = gTier(S.gVoiceTr);
+  $("#gLimit").value = gLimit(t);
+  $("#gUsage").textContent = `Bu ay kullanılan: ${nf(gUsage(t))} karakter. ${t === "p" ? "Chirp 3 HD, Neural2 ve Studio sesleri için Google'ın ücretsiz kotası ayda 1.000.000" : "WaveNet ve Standard sesler için Google'ın ücretsiz kotası ayda 4.000.000"} karakter. Sınıra gelince okuma durur, böylece ücret çıkmaz. Daha önce dinlenen yerler telefonda saklanır, tekrar sayılmaz.`;
+}
+function gVoiceFor(lang) { return lang === "en" ? S.gVoiceEn : S.gVoiceTr; }
+function gFetch(p) {
+  const c = book.chapters[p.c].chunks[p.k]; const lang = S.mode === "auto" ? c.l : S.mode;
+  const voice = gVoiceFor(lang) || S.gVoiceTr; const text = speakable(c.t, lang);
+  if (!voice) return Promise.reject(new Error("Önce ayarlardan bir Google sesi seç."));
+  if (!/[\p{L}\p{N}]/u.test(text)) return Promise.resolve(null);
+  const key = voice + "|" + text;
+  if (gCache.has(key)) return gCache.get(key);
+  const pr = (async () => {
+    const hit = await idb.getAudio(key); if (hit) return hit;
+    const tier = gTier(voice);
+    if (gUsage(tier) + text.length > gLimit(tier)) throw new Error("LIMIT");
+    const lc = voice.split("-").slice(0, 2).join("-");
+    const r = await fetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(G.key)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ input: { text }, voice: { languageCode: lc, name: voice }, audioConfig: { audioEncoding: "MP3" } }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && j.error.message) || "HTTP " + r.status);
+    ls.set(`use.${monthKey()}.${tier}`, gUsage(tier) + text.length); renderUsage();
+    const bin = Uint8Array.from(atob(j.audioContent), (ch) => ch.charCodeAt(0));
+    const blob = new Blob([bin], { type: "audio/mpeg" });
+    idb.putAudio(key, blob);
+    return blob;
+  })();
+  gCache.set(key, pr); pr.catch(() => gCache.delete(key));
+  if (gCache.size > 40) gCache.delete(gCache.keys().next().value);
+  return pr;
+}
+async function gStart() {
+  const run = ++gRun; highlight(true); saveProgress(); setStatus("Ses hazırlanıyor…");
+  let blob;
+  try { blob = await gFetch(pos); } catch (e) { if (run === gRun) gError(e); return; }
+  if (run !== gRun || !playing) return;
+  if (!blob) return gNext();
+  if (audio.src) URL.revokeObjectURL(audio.src);
+  audio.src = URL.createObjectURL(blob); audio.playbackRate = S.rate; audio.preservesPitch = true;
+  try { await audio.play(); setStatus(""); } catch (e) { if (run === gRun) { stopPlaying(); setStatus("Oynatılamadı: " + e.message, true); } return; }
+  let p = pos; for (let i = 0; i < 3; i++) { p = nextPos(p); if (!p) break; gFetch(p).catch(() => {}); }
+}
+function gNext() {
+  const n = nextPos(pos);
+  if (!n) { stopPlaying(); setStatus("Kitap bitti."); return; }
+  const chg = n.c !== pos.c; pos = n; if (chg) renderChapter(); gStart();
+}
+audio.addEventListener("ended", () => { if (playing && engineNow() === "google") gNext(); });
+function gError(e) {
+  playing = false; updatePlay(); keepAwake(false);
+  setStatus(e.message === "LIMIT" ? "Bu ayki güvenli sınırına geldin, ücret çıkmaması için okuma durdu. Ayarlardan sınırı değiştirebilir ya da telefonun sesine geçebilirsin." : "Google sesi hatası: " + e.message, true);
+}
+const gRank = (n) => (/Chirp3-HD/.test(n) ? 5 : /Chirp-HD/.test(n) ? 4 : /Neural2|Studio/.test(n) ? 3 : /Wavenet/.test(n) ? 2 : 1);
+const gType = (n) => (/Chirp3-HD/.test(n) ? "Chirp 3 HD" : /Chirp-HD/.test(n) ? "Chirp HD" : /Neural2/.test(n) ? "Neural2" : /Studio/.test(n) ? "Studio" : /Wavenet/.test(n) ? "WaveNet" : "Standard");
+function fillG() {
+  for (const [id, lc, key] of [["#gVoiceTr", "tr-TR", "gVoiceTr"], ["#gVoiceEn", "en-US", "gVoiceEn"]]) {
+    const sel = $(id); sel.innerHTML = "";
+    const list = G.voices.filter((v) => (v.languageCodes || []).includes(lc)).sort((a, b) => gRank(b.name) - gRank(a.name) || a.name.localeCompare(b.name));
+    if (!list.length) sel.add(new Option(G.key ? "Sesler yükleniyor…" : "Önce anahtarı gir", ""));
+    for (const v of list) {
+      const short = v.name.split("-").pop();
+      const g = v.ssmlGender === "FEMALE" ? "kadın" : v.ssmlGender === "MALE" ? "erkek" : "";
+      sel.add(new Option(`${short}${g ? " (" + g + ")" : ""} · ${gType(v.name)}`, v.name));
+    }
+    if (list.find((v) => v.name === S[key])) sel.value = S[key]; else S[key] = sel.value;
+  }
+  saveSettings(); renderUsage();
+}
+async function gLoadVoices() {
+  if (IS_ARTIFACT || !G.key) { fillG(); return; }
+  $("#gKeyHint").textContent = "Anahtar kontrol ediliyor…";
+  try {
+    const r = await fetch(`https://texttospeech.googleapis.com/v1/voices?key=${encodeURIComponent(G.key)}`);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && j.error.message) || "HTTP " + r.status);
+    G.voices = j.voices || [];
+    $("#gKeyHint").textContent = "Anahtar çalışıyor. Sadece bu telefonda saklanır.";
+  } catch (e) { G.voices = []; $("#gKeyHint").textContent = "Anahtar çalışmadı: " + e.message; }
+  fillG(); refreshEngineUI();
+}
+function flatIdx(p) { let n = 0; for (let i = 0; i < p.c; i++) n += book.chapters[i].chunks.length; return n + p.k; }
+function lineFor(p) {
+  const c = book.chapters[p.c].chunks[p.k]; const lang = S.mode === "auto" ? c.l : S.mode;
+  return { text: speakable(c.t, lang).slice(0, 2000), id: `${book.id}|${p.c}|${p.k}`, language: lang };
+}
+function collectLines(from, n) {
+  const lines = []; let p = from;
+  while (p && lines.length < n) { const l = lineFor(p); if (/[\p{L}\p{N}]/u.test(l.text)) lines.push(l); ttsQueuedTo = p; p = nextPos(p); }
+  return lines;
+}
+async function claudeStart() {
+  const run = ++ttsRun; ttsQueuedTo = null;
+  highlight(true); setStatus("Ses hazırlanıyor…"); saveProgress();
+  const lines = collectLines(pos, 5);
+  if (!lines.length) { stopPlaying(); return; }
+  try { tts.setRate && tts.setRate(S.rate); await tts.speak(lines, { voice: S.claudeVoice, rate: S.rate }); }
+  catch (e) { if (run === ttsRun) claudeError(e); }
+}
+function topUp() {
+  if (!ttsQueuedTo || flatIdx(ttsQueuedTo) - flatIdx(pos) >= 3) return;
+  const start = nextPos(ttsQueuedTo); if (!start) return;
+  const lines = collectLines(start, 5); if (!lines.length) return;
+  const run = ttsRun;
+  tts.add(lines, { voice: S.claudeVoice }).catch((e) => { if (run === ttsRun) claudeError(e); });
+}
+const TTS_MSG = {
+  hidden: "Ekran kapanınca ya da sayfadan çıkınca okuma durur. Devam etmek için oynat.",
+  rate_limited: "Claude sesinin şimdilik kullanım sınırı doldu. Biraz sonra tekrar dene ya da ayarlardan telefonun sesine geç.",
+  upstream_error: "Ses servisinde bir aksaklık oldu. Devam etmek için oynat.",
+  no_gesture: "Başlatmak için oynat düğmesine bas.",
+  busy: "Mikrofon kullanımda. Bitince oynat.",
+  time_limit: "Uzun süre duraklatıldığı için okuma bitti. Devam etmek için oynat.",
+  not_granted: "Bu sayfada Claude sesi kapalı. Açmak için sayfanın İzinler menüsüne bak ya da ayarlardan telefonun sesini seç.",
+  unavailable: "Claude sesi şu an kullanılamıyor. Ayarlardan telefonun sesini seçebilirsin.",
+};
+function claudeError(e) {
+  let code = (e && (e.code || e.reason)) || "upstream_error";
+  if (code === "stopped") { code = e.reason || "stopped"; if (code === "replaced" || code === "stopped") return; }
+  if (code === "invalid_argument") code = "upstream_error";
+  playing = false; ttsRun++; updatePlay(); keepAwake(false);
+  if (code === "not_granted" || code === "unavailable") { tts = null; refreshEngineUI(); }
+  setStatus(TTS_MSG[code] || (code === "viewer_stopped" || code === "interrupted" ? "" : TTS_MSG.upstream_error), !!TTS_MSG[code] && code !== "no_gesture" && code !== "hidden");
+}
+function wireTts(t) {
+  tts = t;
+  t.onLine(({ id }) => {
+    if (!id || !playing || engineNow() !== "claude" || !book) return;
+    const [bid, c, k] = id.split("|"); if (bid !== book.id) return;
+    const chg = +c !== pos.c; pos = { c: +c, k: +k };
+    if (chg) renderChapter(); else highlight(true);
+    saveProgress(); setStatus(""); topUp();
+  });
+  t.onState(({ state, reason }) => {
+    if (engineNow() !== "claude") return;
+    if (state === "starting" && playing) setStatus("Ses hazırlanıyor…");
+    if (state !== "idle" || !playing) return;
+    if (reason === "completed") {
+      const n = ttsQueuedTo && nextPos(ttsQueuedTo);
+      if (!n) { stopPlaying(); setStatus("Kitap bitti."); return; }
+      pos = n; renderChapter(); claudeStart(); return;
+    }
+    if (reason === "replaced" || reason === "stopped") return;
+    claudeError({ code: reason });
+  });
+}
+function refreshEngineUI() {
+  const hint = $("#engineHint");
+  $("#engine").value = S.engine;
+  if (!ttsChecked) hint.textContent = "Claude sesi kontrol ediliyor…";
+  else if (!tts) hint.textContent = "Claude sesi bu görünümde yok: Safari, Firefox ve Claude mobil uygulamasında çalışmaz. Android'de bu linki Chrome ile aç. Şimdilik telefonun sesi kullanılıyor.";
+  else hint.textContent = ttsLangs && !ttsLangs.some((l) => l.toLowerCase().startsWith("tr")) ? "Not: Claude sesi Türkçeyi destekliyor görünmüyor, telefonun sesi daha iyi olabilir." : "Doğal, insan gibi okur. Saatlik kullanım sınırı var; dolarsa biraz bekle ya da telefonun sesine geç.";
+  const eng = engineNow(), claude = eng === "claude";
+  $("#googleOpt").hidden = IS_ARTIFACT; $("#claudeOpt").hidden = !IS_ARTIFACT;
+  $("#googleFields").hidden = S.engine !== "google" || IS_ARTIFACT;
+  $("#claudeVoiceField").hidden = !claude;
+  document.querySelectorAll(".deviceOnly").forEach((el) => (el.hidden = eng !== "device"));
+  const ph = $("#pagesHint"); ph.hidden = !IS_ARTIFACT; ph.innerHTML = "";
+  if (IS_ARTIFACT) { ph.append("Sınırsız ve en doğal Google sesleri ile MP3 indirme için uygulamanın tam sürümünü aç: "); const a = document.createElement("a"); a.href = PAGES_URL; a.target = "_blank"; a.rel = "noopener"; a.textContent = PAGES_URL; ph.appendChild(a); }
+  if (!IS_ARTIFACT) hint.textContent = S.engine === "google" ? (G.key ? "Google'ın Türkçe sinir ağı sesleri. Okunan bölüm telefonda saklanır." : "Google sesini kullanmak için aşağıya API anahtarını yapıştır. Anahtar girilene kadar telefonun sesi kullanılır.") : "";
+  $("#speed").min = claude ? 0.7 : 0.6; $("#speed").max = claude ? 1.5 : 2;
+}
+
+function speakCurrent() {
+  if (engineNow() === "claude") return claudeStart();
+  if (engineNow() === "google") return gStart();
+  if (!synth) { setStatus("Bu tarayıcı sesli okumayı desteklemiyor. Chrome veya Safari'de aç.", true); stopPlaying(); return; }
+  const my = ++token;
+  synth.cancel();
+  const c = curChunk(); if (!c) return stopPlaying();
+  highlight(true);
+  const v = voiceFor(c.l);
+  const lang = v ? v.lang : (S.mode === "auto" ? c.l : S.mode) === "en" ? "en-US" : "tr-TR";
+  const u = new SpeechSynthesisUtterance(speakable(c.t, lang.slice(0, 2).toLowerCase()));
+  if (v) u.voice = v;
+  u.lang = lang; u.rate = S.rate; u.pitch = S.pitch;
+  u.onend = () => { if (my !== token || !playing) return; const n = nextPos(pos); if (!n) { stopPlaying(); setStatus("Kitap bitti."); return; } const chg = n.c !== pos.c; pos = n; if (chg) renderChapter(); speakCurrent(); };
+  u.onerror = (e) => { if (my !== token || e.error === "interrupted" || e.error === "canceled") return; setStatus("Okuma hatası: " + e.error, true); stopPlaying(); };
+  // bazı tarayıcılar cancel'dan hemen sonra speak'i yutuyor
+  setTimeout(() => { if (my === token && playing) { synth.speak(u); setStatus(""); } }, 60);
+  saveProgress();
+}
+function startPlaying() { if (!book) return; playing = true; updatePlay(); keepAwake(true); speakCurrent(); }
+function stopPlaying() { playing = false; token++; ttsRun++; gRun++; audio.pause(); if (tts) tts.stop().catch(() => {}); if (synth) synth.cancel(); updatePlay(); keepAwake(false); }
+function toggle() { playing ? stopPlaying() : startPlaying(); }
+function updatePlay() {
+  $("#playIcon").innerHTML = playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5l11 7-11 7z"/>';
+  $("#play").setAttribute("aria-label", playing ? "Duraklat" : "Oynat");
+  if ("mediaSession" in navigator) try { navigator.mediaSession.playbackState = playing ? "playing" : "paused"; } catch {}
+}
+function go(c, k) {
+  if (!book) return;
+  c = Math.max(0, Math.min(c, book.chapters.length - 1));
+  k = Math.max(0, Math.min(k, book.chapters[c].chunks.length - 1));
+  const chg = c !== pos.c; pos = { c, k };
+  if (chg) renderChapter(); else highlight(true);
+  if (playing) speakCurrent(); else saveProgress();
+}
+function step(d) {
+  if (!book) return;
+  let { c, k } = pos; k += d;
+  if (k < 0 && c > 0) { c--; k = book.chapters[c].chunks.length - 1; }
+  else if (k >= book.chapters[c].chunks.length && c + 1 < book.chapters.length) { c++; k = 0; }
+  go(c, k);
+}
+async function keepAwake(on) {
+  try {
+    if (on && S.wake && "wakeLock" in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && playing) keepAwake(true); });
+
+/* ------------------------------------------------------------ çizim */
+function renderChapter() {
+  const r = $("#reader"); r.innerHTML = "";
+  if (!book) return;
+  const ch = book.chapters[pos.c];
+  if (book.example) { const ex = document.createElement("div"); ex.className = "example"; ex.textContent = "Bu bir örnek metin. Kendi kitabını eklemek için sol üstteki menüden PDF seç."; r.appendChild(ex); }
+  const h = document.createElement("h1"); h.textContent = ch.title; r.appendChild(h);
+  let p = document.createElement("p"), lastPage = null;
+  ch.chunks.forEach((c, k) => {
+    if (c.p !== lastPage && !book.example) {
+      if (p.childNodes.length) { r.appendChild(p); p = document.createElement("p"); }
+      const pg = document.createElement("span"); pg.className = "pg"; pg.textContent = `Sayfa ${c.p + 1}`; r.appendChild(pg); lastPage = c.p;
+    }
+    const s = document.createElement("span"); s.className = "c"; s.dataset.k = k; s.textContent = c.t; p.appendChild(s); p.appendChild(document.createTextNode(" "));
+    if (c.e) { r.appendChild(p); p = document.createElement("p"); }
+  });
+  if (p.childNodes.length) r.appendChild(p);
+  $("#bookName").textContent = book.title;
+  $("#chapName").textContent = `${pos.c + 1}/${book.chapters.length} · ${ch.title}`;
+  renderChapterList();
+  highlight(true);
+  if ("mediaSession" in navigator) try { navigator.mediaSession.metadata = new MediaMetadata({ title: ch.title, artist: book.title }); } catch {}
+}
+function highlight(scroll) {
+  document.querySelectorAll(".c.cur").forEach((e) => e.classList.remove("cur"));
+  const el = document.querySelector(`.c[data-k="${pos.k}"]`);
+  if (el) { el.classList.add("cur"); if (scroll) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
+  const total = book.chapters.reduce((a, c) => a + c.chunks.length, 0);
+  const done = book.chapters.slice(0, pos.c).reduce((a, c) => a + c.chunks.length, 0) + pos.k;
+  const pct = Math.round((100 * done) / Math.max(total, 1));
+  $("#bar").style.width = pct + "%"; $("#pct").textContent = "%" + pct;
+  const c = curChunk(); $("#pages").textContent = c ? `s. ${c.p + 1}/${book.pages}` : "";
+  document.querySelectorAll("#chapters li").forEach((li, i) => li.classList.toggle("active", i === pos.c));
+}
+function saveProgress() { if (book) { ls.set("pos." + book.id, pos); ls.set("last", book.id); } }
+
+function renderBooks() {
+  const ul = $("#books"); ul.innerHTML = "";
+  for (const b of books) {
+    const li = document.createElement("li"); if (book && b.id === book.id) li.className = "active";
+    const open = document.createElement("button"); open.className = "open";
+    const saved = ls.get("pos." + b.id, null);
+    const t = document.createElement("span"); t.className = "t"; t.textContent = b.title;
+    const s = document.createElement("span"); s.className = "s"; s.textContent = b.example ? "Örnek" : `${b.pages} sayfa · ${b.chapters.length} bölüm${saved ? ` · ${saved.c + 1}. bölümde` : ""}`;
+    open.append(t, s); open.onclick = () => { openBook(b.id); closeSheets(); };
+    li.appendChild(open);
+    if (!b.example) {
+      const del = document.createElement("button"); del.className = "del"; del.textContent = "Sil";
+      del.onclick = async () => {
+        if (!del.classList.contains("armed")) { del.classList.add("armed"); del.textContent = "Emin misin?"; setTimeout(() => { del.classList.remove("armed"); del.textContent = "Sil"; }, 3000); return; }
+        await idb.del(b.id); books = books.filter((x) => x.id !== b.id);
+        if (book && book.id === b.id) { stopPlaying(); openBook(books[0].id); }
+        renderBooks();
+      };
+      li.appendChild(del);
+    }
+    ul.appendChild(li);
+  }
+}
+function renderChapterList() {
+  const ul = $("#chapters"); ul.innerHTML = "";
+  book.chapters.forEach((ch, i) => {
+    const li = document.createElement("li"); if (i === pos.c) li.className = "active";
+    const b = document.createElement("button"); b.className = "open";
+    const t = document.createElement("span"); t.className = "t"; t.textContent = ch.title;
+    const s = document.createElement("span"); s.className = "s"; s.textContent = book.example ? `${ch.chunks.length} parça` : `Sayfa ${ch.start + 1}`;
+    b.append(t, s); b.onclick = () => { go(i, 0); closeSheets(); };
+    li.appendChild(b); ul.appendChild(li);
+  });
+}
+function openBook(id) {
+  const b = books.find((x) => x.id === id); if (!b) return;
+  stopPlaying(); book = b;
+  const saved = ls.get("pos." + id, { c: 0, k: 0 });
+  pos = { c: Math.min(saved.c, b.chapters.length - 1), k: 0 }; pos.k = Math.min(saved.k, b.chapters[pos.c].chunks.length - 1);
+  renderChapter(); renderBooks(); saveProgress(); window.scrollTo(0, 0); highlight(true);
+}
+
+/* ------------------------------------------------------------ yükleme */
+async function onFile(f) {
+  if (!f) return;
+  if (!window.pdfjsLib) { $("#busy").hidden = false; $("#busy").textContent = "PDF okuyucu yüklenemedi. İnternet bağlantını kontrol edip sayfayı yenile."; return; }
+  $("#busy").hidden = false; $("#busy").textContent = "PDF açılıyor…"; $("#uploadLabel").style.pointerEvents = "none";
+  try {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    const r = await extractPdf(buf, (i, n) => ($("#busy").textContent = `Sayfalar okunuyor: ${i}/${n}`));
+    if (!r.chapters.length) throw new Error("Bu PDF'te okunabilir metin yok. Taranmış (resim) bir PDF olabilir; bu sürüm resimdeki yazıyı okuyamıyor.");
+    const b = { id: "b" + Date.now().toString(36), title: r.title || f.name.replace(/\.pdf$/i, ""), pages: r.pages, chapters: r.chapters, created: Date.now() };
+    await idb.put(b);
+    books = [b, ...books.filter((x) => x.id !== "ornek"), ...books.filter((x) => x.id === "ornek")];
+    $("#busy").hidden = true; openBook(b.id); closeSheets();
+    setStatus(`${b.chapters.length} bölüm hazır. Dinlemek için oynat.`);
+  } catch (e) {
+    $("#busy").textContent = e.message && e.message.includes("PDF") ? e.message : "PDF okunamadı: " + (e.message || e);
+  } finally { $("#uploadLabel").style.pointerEvents = ""; $("#file").value = ""; }
+}
+
+/* ------------------------------------------------------------ çekmeceler */
+function openSheet(id) { closeSheets(); $(id).hidden = false; $("#scrim").hidden = false; }
+function closeSheets() { $("#libSheet").hidden = true; $("#setSheet").hidden = true; $("#scrim").hidden = true; }
+
+/* ------------------------------------------------------------ olaylar */
+$("#menuBtn").onclick = () => openSheet("#libSheet");
+$("#setBtn").onclick = () => openSheet("#setSheet");
+$("#scrim").onclick = closeSheets;
+document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = closeSheets));
+$("#file").onchange = (e) => onFile(e.target.files[0]);
+$("#play").onclick = toggle;
+$("#prev").onclick = () => step(-1);
+$("#next").onclick = () => step(1);
+$("#prevCh").onclick = () => book && go(pos.k > 0 ? pos.c : pos.c - 1, 0);
+const SPEEDS_ALL = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const speeds = () => (engineNow() === "claude" ? SPEEDS_ALL.filter((x) => x <= 1.5) : SPEEDS_ALL);
+const fmt = (x) => (Math.round(x * 100) / 100).toString().replace(".", ",") + "×";
+function applySettingsUI() {
+  $("#speed").value = S.rate; $("#speedVal").textContent = fmt(S.rate); $("#speedBtn").textContent = fmt(S.rate);
+  $("#pitch").value = S.pitch; $("#pitchVal").textContent = S.pitch.toFixed(2).replace(".", ",");
+  $("#fontSize").value = S.font; $("#fontVal").textContent = S.font; document.documentElement.style.setProperty("--reading-size", S.font + "px");
+  $("#mode").value = S.mode; $("#wake").checked = S.wake; $("#claudeVoice").value = S.claudeVoice;
+}
+function rateChanged(restart) {
+  applySettingsUI(); saveSettings();
+  if (engineNow() === "claude") { if (tts && tts.setRate) tts.setRate(S.rate).catch(() => {}); }
+  else if (engineNow() === "google") audio.playbackRate = S.rate;
+  else if (restart && playing) speakCurrent();
+}
+$("#speedBtn").onclick = () => { const sp = speeds(); const i = sp.findIndex((s) => s >= S.rate - 0.01); S.rate = sp[(i + 1) % sp.length]; rateChanged(true); };
+$("#speed").oninput = (e) => { S.rate = +e.target.value; rateChanged(false); };
+$("#speed").onchange = () => rateChanged(true);
+$("#engine").onchange = (e) => { const was = playing; stopPlaying(); S.engine = e.target.value; const sp = speeds(); if (S.rate > sp[sp.length - 1]) S.rate = sp[sp.length - 1]; saveSettings(); refreshEngineUI(); applySettingsUI(); if (was) startPlaying(); };
+$("#gKey").onchange = (e) => { G.key = e.target.value.trim(); ls.set("gkey", G.key); gCache.clear(); gLoadVoices(); refreshEngineUI(); };
+$("#gVoiceTr").onchange = (e) => { S.gVoiceTr = e.target.value; saveSettings(); renderUsage(); if (playing) speakCurrent(); };
+$("#gVoiceEn").onchange = (e) => { S.gVoiceEn = e.target.value; saveSettings(); };
+$("#gLimit").onchange = (e) => { const v = Math.max(0, +e.target.value || 0); if (gTier(S.gVoiceTr) === "p") S.gLimitP = v; else S.gLimitB = v; saveSettings(); renderUsage(); };
+const safeName = (s) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+$("#gExport").onclick = async () => {
+  const st = $("#gExportStatus");
+  if (engineNow() !== "google" || !book) { st.textContent = "MP3 indirmek için önce Google sesini ve anahtarını ayarla."; return; }
+  const ci = pos.c, ch = book.chapters[ci]; const blobs = [];
+  $("#gExport").disabled = true;
+  try {
+    for (let k = 0; k < ch.chunks.length; k++) { st.textContent = `Hazırlanıyor: ${k + 1}/${ch.chunks.length}`; const b = await gFetch({ c: ci, k }); if (b) blobs.push(b); }
+    const out = new Blob(blobs, { type: "audio/mpeg" });
+    const a = document.createElement("a"); a.className = "dl"; a.href = URL.createObjectURL(out);
+    a.download = `${safeName(book.title)} - ${ci + 1}. ${safeName(ch.title)}.mp3`; a.textContent = "İndir: " + a.download;
+    st.textContent = ""; st.appendChild(a); a.click();
+  } catch (e) { st.textContent = e.message === "LIMIT" ? "Aylık güvenli sınır doldu, indirme durdu." : "Hata: " + e.message; }
+  finally { $("#gExport").disabled = false; }
+};
+$("#claudeVoice").onchange = (e) => { S.claudeVoice = e.target.value; saveSettings(); if (playing) speakCurrent(); };
+$("#pitch").oninput = (e) => { S.pitch = +e.target.value; applySettingsUI(); saveSettings(); };
+$("#pitch").onchange = () => { if (playing) speakCurrent(); };
+$("#fontSize").oninput = (e) => { S.font = +e.target.value; applySettingsUI(); saveSettings(); };
+$("#mode").onchange = (e) => { S.mode = e.target.value; saveSettings(); if (playing) speakCurrent(); };
+$("#voiceTr").onchange = (e) => { S.voiceTr = e.target.value; saveSettings(); if (playing) speakCurrent(); };
+$("#voiceEn").onchange = (e) => { S.voiceEn = e.target.value; saveSettings(); if (playing) speakCurrent(); };
+$("#wake").onchange = (e) => { S.wake = e.target.checked; saveSettings(); keepAwake(playing && S.wake); };
+$("#testBtn").onclick = () => {
+  if (engineNow() === "google") { stopPlaying(); if (!book) return; playing = true; updatePlay(); gStart(); closeSheets(); return; }
+  if (engineNow() === "claude") { stopPlaying(); tts.speak("Merhaba! Kitabını bu sesle okuyacağım. Beğenmezsen ses rengini değiştirebilirsin.", { voice: S.claudeVoice, rate: S.rate, language: "tr" }).catch((e) => claudeError(e)); return; }
+  if (!synth) return setStatus("Bu tarayıcı sesli okumayı desteklemiyor.", true);
+  stopPlaying(); const v = voiceFor("tr"); const u = new SpeechSynthesisUtterance("Merhaba! Bu ses kitabını okuyacak sestir. Beğenmezsen listeden başka bir ses seç.");
+  if (v) u.voice = v; u.lang = v ? v.lang : "tr-TR"; u.rate = S.rate; u.pitch = S.pitch; synth.speak(u);
+};
+$("#reader").addEventListener("click", (e) => { const s = e.target.closest(".c"); if (!s) return; pos.k = +s.dataset.k; highlight(false); startPlaying(); });
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, select, textarea")) return;
+  if (e.code === "Space") { e.preventDefault(); toggle(); } else if (e.code === "ArrowRight") step(1); else if (e.code === "ArrowLeft") step(-1); else if (e.code === "Escape" && !$("#scrim").hidden) { e.preventDefault(); closeSheets(); }
+});
+if ("mediaSession" in navigator) try {
+  navigator.mediaSession.setActionHandler("play", startPlaying); navigator.mediaSession.setActionHandler("pause", stopPlaying);
+  navigator.mediaSession.setActionHandler("previoustrack", () => step(-1)); navigator.mediaSession.setActionHandler("nexttrack", () => step(1));
+} catch {}
+
+/* ------------------------------------------------------------ başlangıç */
+(async () => {
+  if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  $("#gKey").value = G.key;
+  applySettingsUI(); refreshEngineUI(); gLoadVoices();
+  (async () => {
+    try { const c = window.claude; const t = c && typeof c.use === "function" ? await c.use("tts") : null; if (t) { wireTts(t); ttsLangs = t.languages ? await t.languages().catch(() => null) : null; } } catch {}
+    ttsChecked = true; refreshEngineUI(); applySettingsUI();
+  })();
+  if (synth) { loadVoices(); synth.addEventListener ? synth.addEventListener("voiceschanged", loadVoices) : (synth.onvoiceschanged = loadVoices); }
+  else $("#voiceHint").textContent = "Bu tarayıcı sesli okumayı desteklemiyor. Telefonda Chrome (Android) veya Safari (iPhone) ile aç.";
+  const stored = await idb.all();
+  books = [...stored.sort((a, b) => b.created - a.created), sampleBook()];
+  const last = ls.get("last", null);
+  openBook(books.find((b) => b.id === last) ? last : books[0].id);
+})();
+</script>
+
+</body></html>

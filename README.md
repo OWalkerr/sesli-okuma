@@ -85,4 +85,11 @@ Bu proje bunlardan farklı olarak **PDF'e** odaklanıyor (üst/alt bilgi, tirele
 
 ## Telefon sürümü (kurulum gerektirmez)
 
+Adres: **https://owalkerr.github.io/sesli-okuma/** (GitHub Pages, `docs/index.html`). Kaynak `web/sesli-okuma.html`; değiştirdikten sonra `./scripts/build_pages.sh` çalıştır.
+
+Ses seçenekleri:
+- **Google sesi (en doğal):** Google Cloud Text-to-Speech'in Türkçe Chirp 3 HD sinir ağı sesleri. Kendi API anahtarın gerekir. Anahtar sadece telefonda saklanır. Google'ın ücretsiz kotası ayda 1.000.000 karakter (Chirp 3 HD, Neural2, Studio) ya da 4.000.000 karakter (WaveNet, Standard). Uygulama kullanımı sayar ve güvenli sınıra gelince durur. Dinlenen parçalar telefonda saklanır ve tekrar sayılmaz. Bölümü MP3 olarak indirmek de bu seste çalışır.
+- **Claude sesi:** sadece claude.ai artifakt sürümünde (Android Chrome), saatlik kullanım sınırıyla.
+- **Telefonun kendi sesi:** her yerde çalışır, daha robotik.
+
 `web/sesli-okuma.html` tek dosyalık bir web uygulaması. PDF telefonun tarayıcısında (pdf.js) okunur ve telefonun kendi Türkçe sesiyle (Web Speech API) seslendirilir. Hiçbir şey sunucuya gönderilmez, kitaplar telefonun tarayıcısında saklanır. Sınırlar: MP3 dışa aktarma ve taranmış PDF (OCR) bu sürümde yok, ses kalitesi telefona yüklü Türkçe sese bağlı.
