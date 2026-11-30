@@ -88,6 +88,7 @@ Bu proje bunlardan farklı olarak **PDF'e** odaklanıyor (üst/alt bilgi, tirele
 Adres: **https://owalkerr.github.io/sesli-okuma/** (GitHub Pages, `docs/index.html`). Kaynak `web/sesli-okuma.html`; değiştirdikten sonra `./scripts/build_pages.sh` çalıştır.
 
 Ses seçenekleri:
+- **Microsoft Edge "Sesli oku" (varsayılan, ücretsiz ve sınırsız):** siteyi telefondaki Microsoft Edge uygulamasında aç, kitabı yükle, ayarlardan "Okuma görünümünü aç"a bas, sonra Edge menüsünden "Sesli oku"yu seç. Kitap kaldığın cümleden sonuna kadar Edge'in Türkçe Emel/Ahmet sesleriyle okunur. Anahtar ve kredi gerekmez.
 - **ElevenLabs:** çok doğal sesler, kendi API anahtarınla. Ücretsiz planda ayda 10.000 kredi var (Flash v2.5 ile yaklaşık 20 dakika, Multilingual v2 ile yaklaşık 10 dakika okuma). Uygulama kalan krediyi gösterir; dinlenen parçalar telefonda saklanır ve tekrar kredi harcamaz.
 - **Google sesi:** Google Cloud Text-to-Speech'in Türkçe Chirp 3 HD sinir ağı sesleri. Kendi API anahtarın gerekir. Anahtar sadece telefonda saklanır. Google'ın ücretsiz kotası ayda 1.000.000 karakter (Chirp 3 HD, Neural2, Studio) ya da 4.000.000 karakter (WaveNet, Standard). Uygulama kullanımı sayar ve güvenli sınıra gelince durur. Dinlenen parçalar telefonda saklanır ve tekrar sayılmaz. Bölümü MP3 olarak indirmek de bu seste çalışır.
 - **Claude sesi:** sadece claude.ai artifakt sürümünde (Android Chrome), saatlik kullanım sınırıyla.

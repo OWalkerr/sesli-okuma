@@ -90,6 +90,10 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
 .hint { font-size: 13px; color: var(--muted); line-height: 1.45; }
 .check { display: flex; gap: 10px; align-items: center; }
 .btn { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 10px 14px; font-weight: 500; }
+.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; }
+#plain main { padding-block: 16px 60px; }
+.plainbar { padding-top: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+#plainText h2 { font-size: 1.3em; margin: 40px 0 16px; text-wrap: balance; }
 .gbox { display: flex; flex-direction: column; gap: 14px; }
 .hint a { color: var(--accent); word-break: break-all; }
 .dl { display: block; color: var(--accent); font-weight: 600; margin-top: 6px; word-break: break-word; }
@@ -128,6 +132,11 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
   </footer>
 </div>
 
+<section id="plain" hidden>
+  <div class="plainbar"><button class="btn" id="plainBack" type="button">← Uygulamaya dön</button></div>
+  <main><article class="reader" id="plainText"></article></main>
+</section>
+
 <div class="scrim" id="scrim" hidden></div>
 
 <aside class="sheet" id="libSheet" hidden aria-label="Kitaplık">
@@ -146,12 +155,23 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
   <div class="head"><strong>Ses ayarları</strong><button class="ib" data-close aria-label="Kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="field"><label for="engine">Okuyan</label>
     <select id="engine">
+      <option value="edgeread" id="edgeOpt">Microsoft Edge "Sesli oku" (en doğal, ücretsiz, sınırsız)</option>
       <option value="eleven" id="elevenOpt">ElevenLabs (çok doğal, kendi anahtarınla)</option>
       <option value="google" id="googleOpt">Google sesi (doğal, kendi anahtarınla)</option>
       <option value="claude" id="claudeOpt">Claude sesi (doğal, insan gibi)</option>
       <option value="device">Telefonun kendi sesi</option>
     </select>
     <p class="hint" id="engineHint"></p></div>
+  <div class="gbox" id="edgeFields" hidden>
+    <p class="hint" id="edgeNotEdge" hidden><strong>Şu an Edge'de değilsin.</strong> Önce telefona ücretsiz Microsoft Edge uygulamasını kur ve bu adresi orada aç. <button class="btn" id="copyLink" type="button">Adresi kopyala</button></p>
+    <ol class="steps">
+      <li>Kitabı Edge'de bir kez yükle (sol üstteki menü › PDF seç).</li>
+      <li>Aşağıdaki düğmeye bas. Kitap, kaldığın cümleden sonuna kadar sade bir sayfa olarak açılır.</li>
+      <li>Edge'in alttaki menüsünden (⋯) <strong>Sesli oku</strong>'ya dokun. Ses ayarından Türkçe <strong>Emel</strong> ya da <strong>Ahmet</strong>'i seç.</li>
+    </ol>
+    <p class="hint">Edge'in Microsoft sesleriyle okur: ücretsiz, anahtar ve kredi yok, ekran kapalıyken de devam eder.</p>
+    <button class="btn" id="edgeOpen" type="button">Okuma görünümünü aç</button>
+  </div>
   <div class="gbox" id="googleFields" hidden>
     <div class="field"><label for="gKey">Google API anahtarı</label>
       <input type="password" id="gKey" autocomplete="off" spellcheck="false" placeholder="AIza…">
@@ -430,7 +450,7 @@ function sampleBook() {
 /* ------------------------------------------------------------ durum */
 const IS_ARTIFACT = !/(^|\.)github\.io$|^localhost$|^127\.|^$/.test(location.hostname);
 const PAGES_URL = "https://owalkerr.github.io/sesli-okuma/";
-const S = Object.assign({ engine: IS_ARTIFACT ? "claude" : "eleven", elVoice: "", elModel: "eleven_flash_v2_5", gVoiceTr: "", gVoiceEn: "", gLimitP: 900000, gLimitB: 3800000, claudeVoice: "buttery", voiceTr: "", voiceEn: "", mode: "auto", rate: 1, pitch: 1, font: 19, wake: true }, ls.get("settings", {}));
+const S = Object.assign({ engine: IS_ARTIFACT ? "claude" : "edgeread", elVoice: "", elModel: "eleven_flash_v2_5", gVoiceTr: "", gVoiceEn: "", gLimitP: 900000, gLimitB: 3800000, claudeVoice: "buttery", voiceTr: "", voiceEn: "", mode: "auto", rate: 1, pitch: 1, font: 19, wake: true }, ls.get("settings", {}));
 let books = [], book = null, pos = { c: 0, k: 0 }, playing = false, token = 0, wakeLock = null, voices = [];
 
 function setStatus(msg, err) { const el = $("#status"); el.textContent = msg || ""; el.classList.toggle("err", !!err); }
@@ -477,6 +497,27 @@ const engineNow = () => (S.engine === "eleven" && !IS_ARTIFACT && E.key ? "eleve
 /* ---- Google Cloud sesleri (kullanıcının kendi anahtarı; aylık ücretsiz kota) ---- */
 const G = { key: ls.get("gkey", ""), voices: [] };
 const E = { key: ls.get("elkey", ""), voices: [] };
+const IS_EDGE = /EdgA\/|EdgiOS\/|Edg\//.test(navigator.userAgent);
+function openPlain() {
+  if (!book) { setStatus("Önce bir kitap aç."); return; }
+  stopPlaying(); closeSheets();
+  const art = $("#plainText"); art.innerHTML = "";
+  for (let ci = pos.c; ci < book.chapters.length; ci++) {
+    const ch = book.chapters[ci];
+    const h = document.createElement(ci === pos.c ? "h1" : "h2"); h.textContent = ch.title; art.appendChild(h);
+    let buf = [];
+    const flush = () => { if (buf.length) { const p = document.createElement("p"); p.textContent = buf.join(" "); art.appendChild(p); buf = []; } };
+    ch.chunks.forEach((c, k) => { if (ci === pos.c && k < pos.k) return; buf.push(c.t); if (c.e) flush(); });
+    flush();
+  }
+  $(".app").hidden = true; $("#plain").hidden = false; window.scrollTo(0, 0);
+  try { history.pushState(null, "", "#dinle"); } catch {}
+}
+function closePlain() {
+  if ($("#plain").hidden) return;
+  $("#plain").hidden = true; $(".app").hidden = false; $("#plainText").innerHTML = ""; highlight(true);
+}
+window.addEventListener("popstate", () => { if (location.hash !== "#dinle") closePlain(); });
 const isCloud = () => { const e = engineNow(); return e === "google" || e === "eleven"; };
 const audio = new Audio(); audio.preload = "auto";
 let gRun = 0; const gCache = new Map();
@@ -700,13 +741,16 @@ function refreshEngineUI() {
   const eng = engineNow(), claude = eng === "claude";
   $("#googleOpt").hidden = IS_ARTIFACT; $("#claudeOpt").hidden = !IS_ARTIFACT;
   $("#googleFields").hidden = S.engine !== "google" || IS_ARTIFACT;
+  $("#edgeFields").hidden = S.engine !== "edgeread" || IS_ARTIFACT; $("#edgeOpt").hidden = IS_ARTIFACT;
+  $("#edgeNotEdge").hidden = IS_EDGE;
   $("#elFields").hidden = S.engine !== "eleven" || IS_ARTIFACT; $("#elevenOpt").hidden = IS_ARTIFACT;
   $("#exportField").hidden = !(eng === "google" || eng === "eleven");
   $("#claudeVoiceField").hidden = !claude;
-  document.querySelectorAll(".deviceOnly").forEach((el) => (el.hidden = eng !== "device"));
+  document.querySelectorAll(".deviceOnly").forEach((el) => (el.hidden = eng !== "device" || S.engine === "edgeread"));
   const ph = $("#pagesHint"); ph.hidden = !IS_ARTIFACT; ph.innerHTML = "";
   if (IS_ARTIFACT) { ph.append("Sınırsız ve en doğal Google sesleri ile MP3 indirme için uygulamanın tam sürümünü aç: "); const a = document.createElement("a"); a.href = PAGES_URL; a.target = "_blank"; a.rel = "noopener"; a.textContent = PAGES_URL; ph.appendChild(a); }
-  if (!IS_ARTIFACT && S.engine === "eleven") hint.textContent = E.key ? "ElevenLabs sesiyle okunur. Ücretsiz planda ayda 10.000 kredi var; bu yaklaşık 10-20 dakikalık okuma eder." : "ElevenLabs sesini kullanmak için aşağıya API anahtarını yapıştır. Anahtar girilene kadar telefonun sesi kullanılır.";
+  if (!IS_ARTIFACT && S.engine === "edgeread") hint.textContent = "Uygulamanın içindeki oynat düğmesi bu seçenekte telefonun sesini kullanır. Doğal ses için aşağıdaki adımları izle.";
+  else if (!IS_ARTIFACT && S.engine === "eleven") hint.textContent = E.key ? "ElevenLabs sesiyle okunur. Ücretsiz planda ayda 10.000 kredi var; bu yaklaşık 10-20 dakikalık okuma eder." : "ElevenLabs sesini kullanmak için aşağıya API anahtarını yapıştır. Anahtar girilene kadar telefonun sesi kullanılır.";
   else if (!IS_ARTIFACT) hint.textContent = S.engine === "google" ? (G.key ? "Google'ın Türkçe sinir ağı sesleri. Okunan bölüm telefonda saklanır." : "Google sesini kullanmak için aşağıya API anahtarını yapıştır. Anahtar girilene kadar telefonun sesi kullanılır.") : "";
   $("#speed").min = claude ? 0.7 : 0.6; $("#speed").max = claude ? 1.5 : 2;
 }
@@ -894,6 +938,9 @@ $("#engine").onchange = (e) => { const was = playing; stopPlaying(); S.engine = 
 $("#elKey").onchange = (e) => { E.key = e.target.value.trim(); ls.set("elkey", E.key); gCache.clear(); elLoadVoices(); refreshEngineUI(); };
 $("#elVoice").onchange = (e) => { S.elVoice = e.target.value; saveSettings(); if (playing) speakCurrent(); };
 $("#elModel").onchange = (e) => { S.elModel = e.target.value; saveSettings(); elCredits(); if (playing) speakCurrent(); };
+$("#edgeOpen").onclick = openPlain;
+$("#plainBack").onclick = () => { if (location.hash === "#dinle") history.back(); else closePlain(); };
+$("#copyLink").onclick = () => { const b = $("#copyLink"); navigator.clipboard.writeText(PAGES_URL).then(() => (b.textContent = "Kopyalandı"), () => (b.textContent = PAGES_URL)); };
 $("#gKey").onchange = (e) => { G.key = e.target.value.trim(); ls.set("gkey", G.key); gCache.clear(); gLoadVoices(); refreshEngineUI(); };
 $("#gVoiceTr").onchange = (e) => { S.gVoiceTr = e.target.value; saveSettings(); renderUsage(); if (playing) speakCurrent(); };
 $("#gVoiceEn").onchange = (e) => { S.gVoiceEn = e.target.value; saveSettings(); };
