@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sesli Okuma</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <button id="menuBtn" class="icon" title="Menü" aria-label="Menü">☰</button>
+  <h1 id="bookTitle">Sesli Okuma</h1>
+  <button id="settingsBtn" class="icon" title="Ayarlar" aria-label="Ayarlar">⚙</button>
+</header>
+
+<div class="layout">
+  <aside id="side">
+    <section>
+      <label class="upload">
+        <input type="file" id="fileInput" accept="application/pdf">
+        <span>＋ PDF yükle</span>
+      </label>
+      <div id="uploadStatus" class="muted"></div>
+    </section>
+    <section>
+      <h2>Kitaplığım</h2>
+      <ul id="library" class="list"></ul>
+    </section>
+    <section id="chapterSec" hidden>
+      <h2>Bölümler</h2>
+      <ul id="chapters" class="list"></ul>
+    </section>
+  </aside>
+
+  <main id="reader">
+    <div id="empty" class="empty">
+      <p><strong>Bir PDF yükleyin</strong>, bölümlere ayrılsın ve kitap gibi sesli okunsun.</p>
+      <p class="muted">Metne tıklayarak istediğiniz yerden başlatabilirsiniz. Boşluk tuşu: oynat/duraklat, ← →: önceki/sonraki cümle.</p>
+    </div>
+    <article id="text" hidden></article>
+  </main>
+</div>
+
+<footer class="player">
+  <div class="progress"><div id="bar"></div></div>
+  <div class="controls">
+    <button id="prevCh" class="icon" title="Önceki bölüm">⏮</button>
+    <button id="prev" class="icon" title="Önceki parça (←)">⏪</button>
+    <button id="play" class="play" title="Oynat / duraklat (boşluk)">▶</button>
+    <button id="next" class="icon" title="Sonraki parça (→)">⏩</button>
+    <button id="nextCh" class="icon" title="Sonraki bölüm">⏭</button>
+    <select id="speed" title="Hız">
+      <option value="0.8">0.8×</option><option value="0.9">0.9×</option>
+      <option value="1" selected>1×</option><option value="1.1">1.1×</option>
+      <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
+      <option value="1.75">1.75×</option><option value="2">2×</option>
+    </select>
+    <button id="exportBtn" title="MP3 olarak indir">⬇ MP3</button>
+  </div>
+  <div id="status" class="muted status"></div>
+</footer>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Ses ayarları</h2>
+    <label>Motor
+      <select id="engine"></select>
+    </label>
+    <p id="engineNote" class="muted"></p>
+    <label>Türkçe ses <select id="voiceTr"></select></label>
+    <label>İngilizce ses <select id="voiceEn"></select></label>
+    <label>Dil
+      <select id="mode">
+        <option value="auto">Otomatik (her parçanın diline göre ses seç)</option>
+        <option value="tr">Hep Türkçe ses</option>
+        <option value="en">Hep İngilizce ses</option>
+      </select>
+    </label>
+    <div class="row">
+      <button value="close">Kapat</button>
+      <button type="button" id="testVoice">Sesi dene</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="exportDlg">
+  <form method="dialog">
+    <h2>MP3 olarak dışa aktar</h2>
+    <label><input type="radio" name="scope" value="chapter" checked> Sadece bu bölüm</label>
+    <label><input type="radio" name="scope" value="all"> Tüm kitap, tek dosya</label>
+    <label><input type="radio" name="scope" value="split"> Tüm kitap, her bölüm ayrı dosya</label>
+    <p class="muted">Dışa aktarmada seçili hız ve sesler kullanılır.</p>
+    <div id="exportProg" class="muted"></div>
+    <div id="exportLinks"></div>
+    <div class="row">
+      <button value="close">Kapat</button>
+      <button type="button" id="startExport">Başlat</button>
+    </div>
+  </form>
+</dialog>
+
+<audio id="audio" preload="auto"></audio>
+<script src="/static/app.js"></script>
+</body>
+</html>

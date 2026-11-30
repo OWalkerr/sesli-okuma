@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+data/
+voices/*.onnx
+voices/*.json
+*.mp3
+.pytest_cache/
