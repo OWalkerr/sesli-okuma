@@ -140,8 +140,19 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
 
 <aside class="sheet right" id="setSheet" hidden aria-label="Ses ayarları">
   <div class="head"><strong>Ses ayarları</strong><button class="ib" data-close aria-label="Kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="field"><label for="voiceTr">Türkçe ses</label><select id="voiceTr"></select></div>
-  <div class="field"><label for="voiceEn">İngilizce ses</label><select id="voiceEn"></select></div>
+  <div class="field"><label for="engine">Okuyan</label>
+    <select id="engine">
+      <option value="claude">Claude sesi (doğal, insan gibi)</option>
+      <option value="device">Telefonun kendi sesi</option>
+    </select>
+    <p class="hint" id="engineHint"></p></div>
+  <div class="field" id="claudeVoiceField"><label for="claudeVoice">Claude ses rengi</label>
+    <select id="claudeVoice">
+      <option value="buttery">Sıcak</option><option value="airy">Hafif</option>
+      <option value="glassy">Berrak</option><option value="rounded">Yumuşak</option>
+    </select></div>
+  <div class="field deviceOnly"><label for="voiceTr">Türkçe ses</label><select id="voiceTr"></select></div>
+  <div class="field deviceOnly"><label for="voiceEn">İngilizce ses</label><select id="voiceEn"></select></div>
   <div class="field"><label for="mode">Dil</label>
     <select id="mode">
       <option value="auto">Otomatik (İngilizceyi İngilizce oku)</option>
@@ -149,12 +160,12 @@ main { flex: 1; padding-block: 20px 200px; padding-left: max(16px, env(safe-area
       <option value="en">Hep İngilizce ses</option>
     </select></div>
   <div class="field"><label for="speed">Hız: <span id="speedVal">1×</span></label><input type="range" id="speed" min="0.6" max="2" step="0.05" value="1"></div>
-  <div class="field"><label for="pitch">Ses tonu: <span id="pitchVal">1.0</span></label><input type="range" id="pitch" min="0.7" max="1.3" step="0.05" value="1"></div>
+  <div class="field deviceOnly"><label for="pitch">Ses tonu: <span id="pitchVal">1.0</span></label><input type="range" id="pitch" min="0.7" max="1.3" step="0.05" value="1"></div>
   <div class="field"><label for="fontSize">Yazı boyu: <span id="fontVal">19</span></label><input type="range" id="fontSize" min="15" max="26" step="1" value="19"></div>
   <label class="check"><input type="checkbox" id="wake" checked> Okurken ekranı açık tut</label>
   <button class="btn" id="testBtn">Sesi dene</button>
   <p class="hint" id="voiceHint"></p>
-  <p class="hint">Daha doğal ses için telefonun yüksek kaliteli Türkçe sesini indir. Android: Ayarlar › Erişilebilirlik › Metin okuma › Google konuşma hizmetleri › Ses verilerini yükle › Türkçe. iPhone: Ayarlar › Erişilebilirlik › Seslendirilen içerik › Sesler › Türkçe › Yelda (Geliştirilmiş). Sonra bu sayfayı yenile.</p>
+  <p class="hint deviceOnly">Daha doğal ses için telefonun yüksek kaliteli Türkçe sesini indir. Android: Ayarlar › Erişilebilirlik › Metin okuma › Google konuşma hizmetleri › Ses verilerini yükle › Türkçe. iPhone: Ayarlar › Erişilebilirlik › Seslendirilen içerik › Sesler › Türkçe › Yelda (Geliştirilmiş). Sonra bu sayfayı yenile.</p>
 </aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -382,7 +393,7 @@ function sampleBook() {
 }
 
 /* ------------------------------------------------------------ durum */
-const S = Object.assign({ voiceTr: "", voiceEn: "", mode: "auto", rate: 1, pitch: 1, font: 19, wake: true }, ls.get("settings", {}));
+const S = Object.assign({ engine: "claude", claudeVoice: "buttery", voiceTr: "", voiceEn: "", mode: "auto", rate: 1, pitch: 1, font: 19, wake: true }, ls.get("settings", {}));
 let books = [], book = null, pos = { c: 0, k: 0 }, playing = false, token = 0, wakeLock = null, voices = [];
 
 function setStatus(msg, err) { const el = $("#status"); el.textContent = msg || ""; el.classList.toggle("err", !!err); }
@@ -422,7 +433,88 @@ function nextPos(p) {
   if (p.c + 1 < book.chapters.length) return { c: p.c + 1, k: 0 };
   return null;
 }
+/* ---- Claude sesi (platformun doğal sesi) ---- */
+let tts = null, ttsChecked = false, ttsQueuedTo = null, ttsRun = 0, ttsLangs = null;
+const engineNow = () => (S.engine === "claude" && tts ? "claude" : "device");
+function flatIdx(p) { let n = 0; for (let i = 0; i < p.c; i++) n += book.chapters[i].chunks.length; return n + p.k; }
+function lineFor(p) {
+  const c = book.chapters[p.c].chunks[p.k]; const lang = S.mode === "auto" ? c.l : S.mode;
+  return { text: speakable(c.t, lang).slice(0, 2000), id: `${book.id}|${p.c}|${p.k}`, language: lang };
+}
+function collectLines(from, n) {
+  const lines = []; let p = from;
+  while (p && lines.length < n) { const l = lineFor(p); if (/[\p{L}\p{N}]/u.test(l.text)) lines.push(l); ttsQueuedTo = p; p = nextPos(p); }
+  return lines;
+}
+async function claudeStart() {
+  const run = ++ttsRun; ttsQueuedTo = null;
+  highlight(true); setStatus("Ses hazırlanıyor…"); saveProgress();
+  const lines = collectLines(pos, 5);
+  if (!lines.length) { stopPlaying(); return; }
+  try { tts.setRate && tts.setRate(S.rate); await tts.speak(lines, { voice: S.claudeVoice, rate: S.rate }); }
+  catch (e) { if (run === ttsRun) claudeError(e); }
+}
+function topUp() {
+  if (!ttsQueuedTo || flatIdx(ttsQueuedTo) - flatIdx(pos) >= 3) return;
+  const start = nextPos(ttsQueuedTo); if (!start) return;
+  const lines = collectLines(start, 5); if (!lines.length) return;
+  const run = ttsRun;
+  tts.add(lines, { voice: S.claudeVoice }).catch((e) => { if (run === ttsRun) claudeError(e); });
+}
+const TTS_MSG = {
+  hidden: "Ekran kapanınca ya da sayfadan çıkınca okuma durur. Devam etmek için oynat.",
+  rate_limited: "Claude sesinin şimdilik kullanım sınırı doldu. Biraz sonra tekrar dene ya da ayarlardan telefonun sesine geç.",
+  upstream_error: "Ses servisinde bir aksaklık oldu. Devam etmek için oynat.",
+  no_gesture: "Başlatmak için oynat düğmesine bas.",
+  busy: "Mikrofon kullanımda. Bitince oynat.",
+  time_limit: "Uzun süre duraklatıldığı için okuma bitti. Devam etmek için oynat.",
+  not_granted: "Bu sayfada Claude sesi kapalı. Açmak için sayfanın İzinler menüsüne bak ya da ayarlardan telefonun sesini seç.",
+  unavailable: "Claude sesi şu an kullanılamıyor. Ayarlardan telefonun sesini seçebilirsin.",
+};
+function claudeError(e) {
+  let code = (e && (e.code || e.reason)) || "upstream_error";
+  if (code === "stopped") { code = e.reason || "stopped"; if (code === "replaced" || code === "stopped") return; }
+  if (code === "invalid_argument") code = "upstream_error";
+  playing = false; ttsRun++; updatePlay(); keepAwake(false);
+  if (code === "not_granted" || code === "unavailable") { tts = null; refreshEngineUI(); }
+  setStatus(TTS_MSG[code] || (code === "viewer_stopped" || code === "interrupted" ? "" : TTS_MSG.upstream_error), !!TTS_MSG[code] && code !== "no_gesture" && code !== "hidden");
+}
+function wireTts(t) {
+  tts = t;
+  t.onLine(({ id }) => {
+    if (!id || !playing || engineNow() !== "claude" || !book) return;
+    const [bid, c, k] = id.split("|"); if (bid !== book.id) return;
+    const chg = +c !== pos.c; pos = { c: +c, k: +k };
+    if (chg) renderChapter(); else highlight(true);
+    saveProgress(); setStatus(""); topUp();
+  });
+  t.onState(({ state, reason }) => {
+    if (engineNow() !== "claude") return;
+    if (state === "starting" && playing) setStatus("Ses hazırlanıyor…");
+    if (state !== "idle" || !playing) return;
+    if (reason === "completed") {
+      const n = ttsQueuedTo && nextPos(ttsQueuedTo);
+      if (!n) { stopPlaying(); setStatus("Kitap bitti."); return; }
+      pos = n; renderChapter(); claudeStart(); return;
+    }
+    if (reason === "replaced" || reason === "stopped") return;
+    claudeError({ code: reason });
+  });
+}
+function refreshEngineUI() {
+  const hint = $("#engineHint");
+  $("#engine").value = S.engine;
+  if (!ttsChecked) hint.textContent = "Claude sesi kontrol ediliyor…";
+  else if (!tts) hint.textContent = "Claude sesi bu görünümde yok: Safari, Firefox ve Claude mobil uygulamasında çalışmaz. Android'de bu linki Chrome ile aç. Şimdilik telefonun sesi kullanılıyor.";
+  else hint.textContent = ttsLangs && !ttsLangs.some((l) => l.toLowerCase().startsWith("tr")) ? "Not: Claude sesi Türkçeyi destekliyor görünmüyor, telefonun sesi daha iyi olabilir." : "Doğal, insan gibi okur. Saatlik kullanım sınırı var; dolarsa biraz bekle ya da telefonun sesine geç.";
+  const claude = engineNow() === "claude";
+  $("#claudeVoiceField").hidden = !claude;
+  document.querySelectorAll(".deviceOnly").forEach((el) => (el.hidden = claude));
+  $("#speed").min = claude ? 0.7 : 0.6; $("#speed").max = claude ? 1.5 : 2;
+}
+
 function speakCurrent() {
+  if (engineNow() === "claude") return claudeStart();
   if (!synth) { setStatus("Bu tarayıcı sesli okumayı desteklemiyor. Chrome veya Safari'de aç.", true); stopPlaying(); return; }
   const my = ++token;
   synth.cancel();
@@ -440,7 +532,7 @@ function speakCurrent() {
   saveProgress();
 }
 function startPlaying() { if (!book) return; playing = true; updatePlay(); keepAwake(true); speakCurrent(); }
-function stopPlaying() { playing = false; token++; if (synth) synth.cancel(); updatePlay(); keepAwake(false); }
+function stopPlaying() { playing = false; token++; ttsRun++; if (tts) tts.stop().catch(() => {}); if (synth) synth.cancel(); updatePlay(); keepAwake(false); }
 function toggle() { playing ? stopPlaying() : startPlaying(); }
 function updatePlay() {
   $("#playIcon").innerHTML = playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5l11 7-11 7z"/>';
@@ -581,17 +673,25 @@ $("#play").onclick = toggle;
 $("#prev").onclick = () => step(-1);
 $("#next").onclick = () => step(1);
 $("#prevCh").onclick = () => book && go(pos.k > 0 ? pos.c : pos.c - 1, 0);
-const SPEEDS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const SPEEDS_ALL = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const speeds = () => (engineNow() === "claude" ? SPEEDS_ALL.filter((x) => x <= 1.5) : SPEEDS_ALL);
 const fmt = (x) => (Math.round(x * 100) / 100).toString().replace(".", ",") + "×";
 function applySettingsUI() {
   $("#speed").value = S.rate; $("#speedVal").textContent = fmt(S.rate); $("#speedBtn").textContent = fmt(S.rate);
   $("#pitch").value = S.pitch; $("#pitchVal").textContent = S.pitch.toFixed(2).replace(".", ",");
   $("#fontSize").value = S.font; $("#fontVal").textContent = S.font; document.documentElement.style.setProperty("--reading-size", S.font + "px");
-  $("#mode").value = S.mode; $("#wake").checked = S.wake;
+  $("#mode").value = S.mode; $("#wake").checked = S.wake; $("#claudeVoice").value = S.claudeVoice;
 }
-$("#speedBtn").onclick = () => { const i = SPEEDS.findIndex((s) => s >= S.rate - 0.01); S.rate = SPEEDS[(i + 1) % SPEEDS.length]; applySettingsUI(); saveSettings(); if (playing) speakCurrent(); };
-$("#speed").oninput = (e) => { S.rate = +e.target.value; applySettingsUI(); saveSettings(); };
-$("#speed").onchange = () => { if (playing) speakCurrent(); };
+function rateChanged(restart) {
+  applySettingsUI(); saveSettings();
+  if (engineNow() === "claude") { if (tts && tts.setRate) tts.setRate(S.rate).catch(() => {}); }
+  else if (restart && playing) speakCurrent();
+}
+$("#speedBtn").onclick = () => { const sp = speeds(); const i = sp.findIndex((s) => s >= S.rate - 0.01); S.rate = sp[(i + 1) % sp.length]; rateChanged(true); };
+$("#speed").oninput = (e) => { S.rate = +e.target.value; rateChanged(false); };
+$("#speed").onchange = () => rateChanged(true);
+$("#engine").onchange = (e) => { const was = playing; stopPlaying(); S.engine = e.target.value; const sp = speeds(); if (S.rate > sp[sp.length - 1]) S.rate = sp[sp.length - 1]; saveSettings(); refreshEngineUI(); applySettingsUI(); if (was) startPlaying(); };
+$("#claudeVoice").onchange = (e) => { S.claudeVoice = e.target.value; saveSettings(); if (playing) speakCurrent(); };
 $("#pitch").oninput = (e) => { S.pitch = +e.target.value; applySettingsUI(); saveSettings(); };
 $("#pitch").onchange = () => { if (playing) speakCurrent(); };
 $("#fontSize").oninput = (e) => { S.font = +e.target.value; applySettingsUI(); saveSettings(); };
@@ -600,6 +700,7 @@ $("#voiceTr").onchange = (e) => { S.voiceTr = e.target.value; saveSettings(); if
 $("#voiceEn").onchange = (e) => { S.voiceEn = e.target.value; saveSettings(); if (playing) speakCurrent(); };
 $("#wake").onchange = (e) => { S.wake = e.target.checked; saveSettings(); keepAwake(playing && S.wake); };
 $("#testBtn").onclick = () => {
+  if (engineNow() === "claude") { stopPlaying(); tts.speak("Merhaba! Kitabını bu sesle okuyacağım. Beğenmezsen ses rengini değiştirebilirsin.", { voice: S.claudeVoice, rate: S.rate, language: "tr" }).catch((e) => claudeError(e)); return; }
   if (!synth) return setStatus("Bu tarayıcı sesli okumayı desteklemiyor.", true);
   stopPlaying(); const v = voiceFor("tr"); const u = new SpeechSynthesisUtterance("Merhaba! Bu ses kitabını okuyacak sestir. Beğenmezsen listeden başka bir ses seç.");
   if (v) u.voice = v; u.lang = v ? v.lang : "tr-TR"; u.rate = S.rate; u.pitch = S.pitch; synth.speak(u);
@@ -607,7 +708,7 @@ $("#testBtn").onclick = () => {
 $("#reader").addEventListener("click", (e) => { const s = e.target.closest(".c"); if (!s) return; pos.k = +s.dataset.k; highlight(false); startPlaying(); });
 document.addEventListener("keydown", (e) => {
   if (e.target.matches("input, select, textarea")) return;
-  if (e.code === "Space") { e.preventDefault(); toggle(); } else if (e.code === "ArrowRight") step(1); else if (e.code === "ArrowLeft") step(-1); else if (e.code === "Escape") closeSheets();
+  if (e.code === "Space") { e.preventDefault(); toggle(); } else if (e.code === "ArrowRight") step(1); else if (e.code === "ArrowLeft") step(-1); else if (e.code === "Escape" && !$("#scrim").hidden) { e.preventDefault(); closeSheets(); }
 });
 if ("mediaSession" in navigator) try {
   navigator.mediaSession.setActionHandler("play", startPlaying); navigator.mediaSession.setActionHandler("pause", stopPlaying);
@@ -617,7 +718,11 @@ if ("mediaSession" in navigator) try {
 /* ------------------------------------------------------------ başlangıç */
 (async () => {
   if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-  applySettingsUI();
+  applySettingsUI(); refreshEngineUI();
+  (async () => {
+    try { const c = window.claude; const t = c && typeof c.use === "function" ? await c.use("tts") : null; if (t) { wireTts(t); ttsLangs = t.languages ? await t.languages().catch(() => null) : null; } } catch {}
+    ttsChecked = true; refreshEngineUI(); applySettingsUI();
+  })();
   if (synth) { loadVoices(); synth.addEventListener ? synth.addEventListener("voiceschanged", loadVoices) : (synth.onvoiceschanged = loadVoices); }
   else $("#voiceHint").textContent = "Bu tarayıcı sesli okumayı desteklemiyor. Telefonda Chrome (Android) veya Safari (iPhone) ile aç.";
   const stored = await idb.all();
